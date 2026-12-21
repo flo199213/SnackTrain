@@ -58,7 +58,7 @@
 #define WS_TIMEOUT_MS 300  // Client sendet alle 100 ms; bleibt ein Update laenger aus -> Lok haelt an.
                            // Gilt nur, wenn "Hebel springt auf 0 zurueck" aktiv ist. Sonst faehrt die Lok
                            // mit dem letzten Wert weiter (auch bei ausgeschaltetem Handy-Display).
-#define DEBUG_STATS 1      // 1 = Diagnose: beliebiges Zeichen auf der seriellen Schnittstelle sendet Statistik
+#define DEBUG_STATS 0      // 1 = Diagnose: beliebiges Zeichen auf der seriellen Schnittstelle sendet Statistik
 
 // --- Voreinstellungen Webseite (werden im Flash gespeichert, sobald geaendert) ---
 #define DEFAULT_MAX_SPEED 60  // % maximale Geschwindigkeit mit dem Hebel
