@@ -71,7 +71,9 @@
 // --- WLAN ---
 #define WIFI_SSID "SnackTrain"
 #define WIFI_CHANNEL 6                   // 1..11 ist weltweit erlaubt
-#define WIFI_TX_POWER WIFI_POWER_8_5dBm  // Viele C3 Super Minis verbinden mit reduzierter Sendeleistung zuverlaessiger
+#define WIFI_TX_POWER WIFI_POWER_19_5dBm // Maximale Sendeleistung = maximale Reichweite. Verbindet ein Board damit
+                                         // schlecht (bekannt bei manchen C3 Super Minis), stufenweise reduzieren:
+                                         // WIFI_POWER_15dBm, WIFI_POWER_11dBm, WIFI_POWER_8_5dBm
 #define WS_PORT 81
 #define WS_TIMEOUT_MS 300  // Client sendet alle 100 ms; bleibt ein Update laenger aus -> Lok haelt an.
                            // Gilt nur, wenn "Hebel springt auf 0 zurueck" aktiv ist. Sonst faehrt die Lok
@@ -99,6 +101,7 @@
 #define CONTROL_PERIOD_MS 5
 #define CONTROL_TASK_PRIO 3        // hoeher als loop() (1), niedriger als WLAN-Stack
 #define STATION_POLL_MS 200
+#define CPU_MHZ_AUTO_MODES 80      // CPU-Takt in Modus 2/3 (kein WLAN): spart Strom
 #define WDT_TIMEOUT_MS 12000       // > 10 s: NetworkClient::write() kann bei toten Clients bis ~10 s blockieren
 
 // =====================================================================
@@ -414,8 +417,9 @@ void debugStats(uint32_t loopMs) {
   if (loopMs > statMaxLoopMs) statMaxLoopMs = loopMs;
   if (Serial.available() <= 0) return;
   while (Serial.available() > 0) Serial.read();
-  Serial.printf("STATS fw=%s mode=%u updates=%lu maxGap=%lums timeouts=%lu maxLoop=%lums lever=%d vmax=%u spring=%u auto=%u stations=%u ws=%u heap=%lu minHeap=%lu\n",
-                FW_VERSION, mode, (unsigned long)statUpdates, (unsigned long)statMaxGapMs, (unsigned long)statTimeouts,
+  Serial.printf("STATS fw=%s mode=%u cpu=%luMHz tx=%.2fdBm updates=%lu maxGap=%lums timeouts=%lu maxLoop=%lums lever=%d vmax=%u spring=%u auto=%u stations=%u ws=%u heap=%lu minHeap=%lu\n",
+                FW_VERSION, mode, (unsigned long)getCpuFrequencyMhz(),
+                mode == MODE_WIFI ? (int)WiFi.getTxPower() / 4.0f : 0.0f, (unsigned long)statUpdates, (unsigned long)statMaxGapMs, (unsigned long)statTimeouts,
                 (unsigned long)statMaxLoopMs, (int)leverValue, maxSpeed, springBack, localSpeed, stationConnected, clientOpen,
                 (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap());
   statMaxGapMs = statMaxLoopMs = statTimeouts = statUpdates = 0;
@@ -428,13 +432,17 @@ void setup() {
 #if DEBUG_STATS
   Serial.begin(115200);
 #endif
+  mode = determineMode();
+  // Ohne WLAN genuegen 80 MHz. Vor dem Anlegen der PWM-Kanaele setzen, damit diese
+  // direkt mit dem endgueltigen Takt konfiguriert werden.
+  if (mode != MODE_WIFI) setCpuFrequencyMhz(CPU_MHZ_AUTO_MODES);
+
   // LEDs zuerst belegen (analogWrite), danach Servo-Kanal
   analogWrite(PIN_LED_FWD, 0);
   analogWrite(PIN_LED_REV, 0);
   ledcAttach(PIN_SERVO, SERVO_FREQ_HZ, SERVO_RES_BITS);
   servoSetSpeed(0);
 
-  mode = determineMode();
   bootAnimation(mode);
 
   if (mode == MODE_WIFI) {
