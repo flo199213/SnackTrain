@@ -38,12 +38,17 @@ text{font-weight:800;fill:#f6ecd4}
 #dlg{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;background:rgba(5,8,20,.6);
 -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 [hidden]{display:none!important}
-.card{width:86vw;max-width:320px;box-sizing:border-box;padding:22px;border-radius:22px;background:#232a3e;border:2px solid #e9b949;
+.card{width:88vw;max-width:340px;box-sizing:border-box;padding:18px 20px;border-radius:22px;background:#232a3e;border:2px solid #e9b949;
 box-shadow:0 12px 40px #0008;animation:pop .2s ease-out}
 @keyframes pop{from{transform:scale(.85);opacity:0}}
-h2{margin:0 0 18px;font-size:20px}
-.row{display:flex;align-items:center;justify-content:space-between;margin:0 0 18px;font-size:15px}
-input[type=range]{width:100%;margin:0 0 22px;accent-color:#e9b949;height:28px}
+h2{margin:0 0 12px;font-size:20px}
+.sec{font-size:12px;font-weight:800;letter-spacing:1px;text-transform:uppercase;color:#e9b949;margin:0 0 8px}
+.auto{border:2px dashed #3fb27f;border-radius:16px;padding:12px 14px 2px;margin:0 0 16px;background:#3fb27f14}
+.auto .sec{color:#5fd39c}
+.auto input[type=range]{accent-color:#3fb27f;margin-bottom:12px}
+.note{margin:0 0 10px;font-size:12.5px;line-height:1.4;color:#b9c0d4}
+.row{display:flex;align-items:center;justify-content:space-between;margin:0 0 14px;font-size:15px}
+input[type=range]{width:100%;margin:0 0 16px;accent-color:#e9b949;height:28px}
 .row input{display:none}
 .row>b,.sw{margin-left:12px}
 .sw{flex:none;width:48px;height:28px;border-radius:14px;background:#4b5470;position:relative;transition:background .2s}
@@ -93,17 +98,24 @@ button:active{transform:scale(.97)}
 </div>
 <div id="dlg" hidden><div class="card">
 <h2>⚙️ Einstellungen</h2>
+<div class="sec">📱 WLAN-Steuerung</div>
 <div class="row"><span>Max. Geschwindigkeit</span><b id="vt">60 %</b></div>
 <input type="range" id="vm" min="10" max="100" step="5" value="60">
 <label class="row"><span>Hebel springt auf 0 zurück</span><input type="checkbox" id="sp"><i class="sw"></i></label>
+<div class="auto">
+<div class="sec">🔁 Automatik-Modi 2 &amp; 3</div>
+<p class="note">Gilt <b>nicht</b> für diese WLAN-Steuerung. Mit diesem Tempo fährt die Lok, wenn sie in Modus 2 (vorwärts) oder Modus 3 (rückwärts) eingeschaltet wird.</p>
+<div class="row"><span>Automatik-Tempo</span><b id="at">50 %</b></div>
+<input type="range" id="am" min="10" max="100" step="5" value="50">
+</div>
 <button id="ok">Fertig</button>
 <p id="fw"></p>
 </div></div>
 <script>
 (()=>{
-const $=i=>document.getElementById(i),S=$('s'),H=$('hd'),BF=$('bf'),BV=$('bv'),N=$('num'),U=$('sub'),L=$('lamp'),D=$('dlg'),VM=$('vm'),VT=$('vt'),SP=$('sp');
+const $=i=>document.getElementById(i),S=$('s'),H=$('hd'),BF=$('bf'),BV=$('bv'),N=$('num'),U=$('sub'),L=$('lamp'),D=$('dlg'),VM=$('vm'),VT=$('vt'),SP=$('sp'),AM=$('am'),AT=$('at');
 const Z=200,R=116;
-let pos=0,cfg={v:60,s:1},drag=null,ws=null,anim=0;
+let pos=0,cfg={v:60,s:1,a:50},drag=null,ws=null,anim=0;
 // Skala
 let t='';for(let v=-100;v<=100;v+=10){const y=Z-v*R/100,m=v%50==0;
 t+=`<line x1="${m?52:64}" y1="${y}" x2="84" y2="${y}"/><line x1="116" y1="${y}" x2="${m?148:136}" y2="${y}"/>`;
@@ -142,10 +154,10 @@ const f=t=>{const k=Math.min(1,(t-t0)/380);pos=k<1?s*Math.pow(1-k,3):0;draw();if
 anim=requestAnimationFrame(f)}
 function stop(){drag=null;cancelAnimationFrame(anim);pos=0;draw()}
 // Einstellungen
-function sync(){VM.value=cfg.v;VT.textContent=cfg.v+' %';SP.checked=!!cfg.s}
-function save(){cfg.v=+VM.value;cfg.s=SP.checked?1:0;sync();draw();if(ws&&ws.readyState==1)ws.send('s:'+cfg.v+','+cfg.s)}
+function sync(){VM.value=cfg.v;VT.textContent=cfg.v+' %';SP.checked=!!cfg.s;AM.value=cfg.a;AT.textContent=cfg.a+' %'}
+function save(){cfg.v=+VM.value;cfg.s=SP.checked?1:0;cfg.a=+AM.value;sync();draw();if(ws&&ws.readyState==1)ws.send('s:'+cfg.v+','+cfg.s+','+cfg.a)}
 function openDlg(){sync();D.hidden=false}
-VM.oninput=()=>{VT.textContent=VM.value+' %'};VM.onchange=save;SP.onchange=save;
+VM.oninput=()=>{VT.textContent=VM.value+' %'};AM.oninput=()=>{AT.textContent=AM.value+' %'};VM.onchange=save;AM.onchange=save;SP.onchange=save;
 $('ok').onclick=()=>{save();D.hidden=true;if(cfg.s&&!drag)spring()};
 D.addEventListener('pointerdown',e=>{if(e.target==D)$('ok').onclick()});
 // WebSocket
@@ -156,7 +168,7 @@ w.onopen=()=>{clearTimeout(guard);L.classList.add('on')};
 w.onclose=()=>{clearTimeout(guard);L.classList.remove('on');if(ws==w)setTimeout(conn,1000)};
 w.onerror=()=>w.close();
 ws.onmessage=e=>{const m=String(e.data);if(m[0]=='c'){const a=m.slice(2).split(',');cfg.v=+a[0]||60;cfg.s=+a[1];
-if(a.length>2&&!drag){cancelAnimationFrame(anim);pos=+a[2]||0}if(a[3])$('fw').textContent='Firmware v'+a[3];sync();draw()}};
+if(a.length>2&&!drag){cancelAnimationFrame(anim);pos=+a[2]||0}if(a[3])$('fw').textContent='Firmware v'+a[3];if(a[4])cfg.a=+a[4]||50;sync();draw()}};
 }
 setInterval(()=>{if(ws&&ws.readyState==1)ws.send('t:'+Math.round(pos))},100);
 // Display aus / Tab im Hintergrund: mit Rueckfederung anhalten, sonst weiterfahren

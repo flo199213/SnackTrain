@@ -12,8 +12,10 @@
  *
  * Betriebsmodi (schalten bei jedem Einschalten weiter, nichtfluechtig gespeichert):
  *   1 = WLAN-Steuerung (Access Point "SnackTrain" + Webseite mit Gashebel)
- *   2 = Lokal vorwaerts mit SERVO_LOCAL_SPEED_PERCENT
- *   3 = Lokal rueckwaerts mit SERVO_LOCAL_SPEED_PERCENT
+ *   2 = Lokal vorwaerts mit der Automatik-Geschwindigkeit
+ *   3 = Lokal rueckwaerts mit der Automatik-Geschwindigkeit
+ *   (einstellbar auf der Webseite in Modus 1, gespeichert im Flash;
+ *    Voreinstellung SERVO_LOCAL_SPEED_PERCENT)
  *
  * Architektur (Ausfallsicherheit):
  *   - controlTask (hohe Prioritaet, alle 5 ms): LEDs, Servo und Totmann-Timeout.
@@ -52,7 +54,8 @@
 #define LED_PWM_MAX 180  // Maximaler PWM-Tastgrad der LEDs (0..255), wird nie ueberschritten
 
 // --- Servo ---
-#define SERVO_LOCAL_SPEED_PERCENT 50  // Geschwindigkeit in Modus 2/3: 0..100 %
+#define SERVO_LOCAL_SPEED_PERCENT 50  // Voreinstellung Geschwindigkeit in Modus 2/3 (10..100 %),
+                                      // ueberschreibbar auf der Webseite (Einstellungen -> Automatik)
 #define SERVO_STOP_US 1500            // Pulsbreite fuer Stillstand (ggf. trimmen)
 #define SERVO_RANGE_US 500            // +/- Pulsbreite bei 100 % (1000..2000 us)
 #define SERVO_INVERT 0                // 1 = Drehrichtung umkehren
@@ -81,6 +84,7 @@
 #define DEFAULT_MAX_SPEED 60  // % maximale Geschwindigkeit mit dem Hebel
 #define DEFAULT_SPRING_BACK 1  // 1 = Hebel springt beim Loslassen auf 0 zurueck
 #define MIN_MAX_SPEED 10
+#define MIN_LOCAL_SPEED 10
 
 // --- Animationen ---
 #define BOOT_PULSE_MS 320          // Dauer eines schnellen Atem-Pulses beim Einschalten
@@ -114,6 +118,7 @@ static volatile int32_t leverValue = 0;     // vom Client: -100..100 (Hebelstell
 static volatile uint32_t lastUpdateMs = 0;  // letzter Wert vom Client
 static volatile uint8_t maxSpeed = DEFAULT_MAX_SPEED;
 static volatile bool springBack = DEFAULT_SPRING_BACK;
+static volatile uint8_t localSpeed = SERVO_LOCAL_SPEED_PERCENT;  // Modus 2/3
 static volatile bool clientOpen = false;    // WebSocket verbunden
 static volatile bool stationConnected = false;
 
@@ -239,11 +244,11 @@ void controlTask(void *) {
         updateWifiOutputs(now);
         break;
       case MODE_FORWARD:
-        servoSetSpeed(SERVO_LOCAL_SPEED_PERCENT);
+        servoSetSpeed(localSpeed);
         showDriveLights(true, now);
         break;
       case MODE_REVERSE:
-        servoSetSpeed(-SERVO_LOCAL_SPEED_PERCENT);
+        servoSetSpeed(-(int)localSpeed);
         showDriveLights(false, now);
         break;
     }
@@ -272,6 +277,7 @@ uint8_t determineMode() {
   if (stored != m) prefs.putUChar("mode", m);  // Flash nur bei Aenderung beschreiben
   maxSpeed = constrain(prefs.getUChar("vmax", DEFAULT_MAX_SPEED), MIN_MAX_SPEED, 100);
   springBack = prefs.getBool("spring", DEFAULT_SPRING_BACK);
+  localSpeed = constrain(prefs.getUChar("lspd", SERVO_LOCAL_SPEED_PERCENT), MIN_LOCAL_SPEED, 100);
   return m;
 }
 
@@ -316,8 +322,8 @@ void handleRoot() {
 }
 
 void sendConfig() {
-  char msg[48];
-  snprintf(msg, sizeof(msg), "c:%u,%u,%d,%s", maxSpeed, springBack ? 1 : 0, (int)leverValue, FW_VERSION);
+  char msg[64];
+  snprintf(msg, sizeof(msg), "c:%u,%u,%d,%s,%u", maxSpeed, springBack ? 1 : 0, (int)leverValue, FW_VERSION, localSpeed);
   wsServer.sendText(msg);
 }
 
@@ -331,8 +337,8 @@ void onWsConnection(bool connected) {
 
 // Protokoll (Text):
 //   Client -> ESP:  "t:<-100..100>"         Hebelstellung (alle 100 ms)
-//                   "s:<maxSpeed>,<0|1>"     Einstellungen speichern
-//   ESP -> Client:  "c:<maxSpeed>,<0|1>,<hebel>,<version>"  Einstellungen + Hebelstellung
+//                   "s:<maxSpeed>,<0|1>,<autoSpeed>"   Einstellungen speichern
+//   ESP -> Client:  "c:<maxSpeed>,<0|1>,<hebel>,<version>,<autoSpeed>"  Einstellungen + Hebelstellung
 void onWsMessage(const char *msg, size_t len) {
   if (len < 3 || msg[1] != ':') return;
   if (msg[0] == 't') {
@@ -345,14 +351,17 @@ void onWsMessage(const char *msg, size_t len) {
     leverValue = v;
     lastUpdateMs = now;
   } else if (msg[0] == 's') {
-    int v = 0, s = 0;
-    if (sscanf(msg + 2, "%d,%d", &v, &s) == 2) {
+    int v = 0, s = 0, a = localSpeed;
+    if (sscanf(msg + 2, "%d,%d,%d", &v, &s, &a) >= 2) {
       uint8_t newMax = constrain(v, MIN_MAX_SPEED, 100);
       bool newSpring = (s != 0);
+      uint8_t newLocal = constrain(a, MIN_LOCAL_SPEED, 100);
       if (newMax != maxSpeed) prefs.putUChar("vmax", newMax);
       if (newSpring != springBack) prefs.putBool("spring", newSpring);
+      if (newLocal != localSpeed) prefs.putUChar("lspd", newLocal);
       maxSpeed = newMax;
       springBack = newSpring;
+      localSpeed = newLocal;  // wirkt erst in Modus 2/3, nicht auf die WLAN-Steuerung
       lastUpdateMs = millis();  // Umschalten auf Rueckfederung nicht sofort als Timeout werten
       sendConfig();
     }
@@ -405,9 +414,9 @@ void debugStats(uint32_t loopMs) {
   if (loopMs > statMaxLoopMs) statMaxLoopMs = loopMs;
   if (Serial.available() <= 0) return;
   while (Serial.available() > 0) Serial.read();
-  Serial.printf("STATS fw=%s mode=%u updates=%lu maxGap=%lums timeouts=%lu maxLoop=%lums lever=%d vmax=%u spring=%u stations=%u ws=%u heap=%lu minHeap=%lu\n",
+  Serial.printf("STATS fw=%s mode=%u updates=%lu maxGap=%lums timeouts=%lu maxLoop=%lums lever=%d vmax=%u spring=%u auto=%u stations=%u ws=%u heap=%lu minHeap=%lu\n",
                 FW_VERSION, mode, (unsigned long)statUpdates, (unsigned long)statMaxGapMs, (unsigned long)statTimeouts,
-                (unsigned long)statMaxLoopMs, (int)leverValue, maxSpeed, springBack, stationConnected, clientOpen,
+                (unsigned long)statMaxLoopMs, (int)leverValue, maxSpeed, springBack, localSpeed, stationConnected, clientOpen,
                 (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap());
   statMaxGapMs = statMaxLoopMs = statTimeouts = statUpdates = 0;
 }

@@ -42,7 +42,7 @@ Beim Start pulsieren beide LEDs so oft, wie die Nummer des Modus angibt.
 | Modus | Funktion |
 |-------|----------|
 | 1 | **WLAN**: Access Point `SnackTrain` (offen, max. 1 Client). Bis ein Client verbunden ist, blitzen beide LEDs. Danach atmen beide langsam. Beim Fahren verhalten sie sich wie Fahrt- und Rücklicht. |
-| 2 | **Lokal vorwärts** mit `SERVO_LOCAL_SPEED_PERCENT`. Front-LED dauerhaft an, Heck-LED atmet langsam. |
+| 2 | **Lokal vorwärts** mit dem Automatik-Tempo. Front-LED dauerhaft an, Heck-LED atmet langsam. |
 | 3 | **Lokal rückwärts**, LEDs vertauscht. |
 
 Weitergeschaltet wird nur bei einem echten Einschalten (bzw. der Reset-Taste), nicht bei einem Neustart nach dem Hochladen oder durch einen Brownout
@@ -54,19 +54,21 @@ Mit dem WLAN `SnackTrain` verbinden, das Captive Portal öffnet sich automatisch
 
 * Vertikaler Gashebel: nach oben vorwärts, nach unten rückwärts, Rastung bei 0.
 * Zahnrad → Einstellungen: maximale Geschwindigkeit und „Hebel springt auf 0 zurück“.
-  Die Einstellungen werden auf dem ESP gespeichert.
+  Außerdem das **Automatik-Tempo** für Modus 2 und 3. Es gilt nicht für die WLAN-Steuerung,
+  ist aber nur hier einstellbar. Alle Einstellungen werden auf dem ESP gespeichert.
 * Die Seite sendet alle 100 ms den Hebelwert per WebSocket (Port 81). Ist „Hebel springt auf 0 zurück“
   aktiv und bleibt ein Update länger als `WS_TIMEOUT_MS` aus, hält die Lok an. Ohne Rückfederung fährt sie
   mit dem letzten Wert weiter, auch bei ausgeschaltetem Display.
 
 ## Release erstellen
 
-1. `FW_VERSION` in `SnackTrain/SnackTrain.ino` erhöhen (z. B. `1.0.1`) und committen.
-2. Tag pushen: `git tag v1.0.1 && git push origin v1.0.1`
+`FW_VERSION` in `SnackTrain/SnackTrain.ino` erhöhen (z. B. `1.0.1`) und auf `main` pushen, mehr nicht.
 
-Die GitHub Action (`.github/workflows/release.yml`) baut die Firmware mit dem getesteten Core,
-erstellt das Release mit `.bin` und Anleitung und aktualisiert den Browser-Installer auf GitHub Pages.
-Passt der Tag nicht zu `FW_VERSION`, bricht sie ab.
+Die GitHub Action (`.github/workflows/release.yml`) erkennt die neue Version, baut die Firmware mit dem
+getesteten Core, erstellt das Release `v1.0.1` mit `.bin` und Anleitung und aktualisiert den
+Browser-Installer auf GitHub Pages. Pushes ohne neue Version lösen kein Release aus.
+
+Einmalig nötig: *Settings → Pages → Build and deployment → Source: **GitHub Actions***.
 
 ## Ausfallsicherheit
 
@@ -81,7 +83,7 @@ Passt der Tag nicht zu `FW_VERSION`, bricht sie ab.
 | Define | Bedeutung |
 |--------|-----------|
 | `LED_PWM_MAX` | maximaler PWM-Tastgrad der LEDs |
-| `SERVO_LOCAL_SPEED_PERCENT` | Geschwindigkeit in Modus 2/3 (0–100 %) |
+| `SERVO_LOCAL_SPEED_PERCENT` | Voreinstellung der Geschwindigkeit in Modus 2/3 (auf der Webseite änderbar) |
 | `SERVO_STOP_US`, `SERVO_RANGE_US` | Servo-Kalibrierung (Stillstand / Ausschlag) |
 | `SERVO_INVERT` | Drehrichtung umkehren |
 | `SERVO_OFF_WHEN_STOPPED` | bei 0 % kein Puls → kein Kriechen |

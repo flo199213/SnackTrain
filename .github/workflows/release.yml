@@ -1,10 +1,13 @@
 name: Build & Release
 
-# Tag "vX.Y.Z" pushen  -> Firmware bauen, GitHub-Release erstellen, Browser-Installer aktualisieren
-# Manuell starten      -> Firmware bauen und Browser-Installer aktualisieren (ohne Release)
+# Push auf main: Gibt es fuer FW_VERSION (SnackTrain/SnackTrain.ino) noch kein Release,
+# wird die Firmware gebaut, das Release "vX.Y.Z" erstellt und der Browser-Installer
+# auf GitHub Pages aktualisiert. Ohne neue Version passiert nichts.
+# Manuell starten (Actions -> Build & Release -> Run workflow): baut und veroeffentlicht
+# den Installer neu, das Release wird nur erstellt, falls es noch fehlt.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -24,30 +27,46 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      publish: ${{ steps.ver.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
 
+      - name: Version pruefen
+        id: ver
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FW=$(grep -oP '#define FW_VERSION "\K[^"]+' SnackTrain/SnackTrain.ino)
+          echo "fw=$FW" >> "$GITHUB_OUTPUT"
+          if gh release view "v$FW" >/dev/null 2>&1; then
+            echo "release_exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release v$FW existiert bereits."
+          else
+            echo "release_exists=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! gh release view "v$FW" >/dev/null 2>&1; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "Keine neue Version, nichts zu tun."
+          fi
+
       - uses: arduino/setup-arduino-cli@v2
+        if: steps.ver.outputs.publish == 'true'
 
       - name: ESP32-Boardpaket installieren
+        if: steps.ver.outputs.publish == 'true'
         run: |
           arduino-cli core update-index --additional-urls "$CORE_INDEX"
           arduino-cli core install "esp32:esp32@${ESP32_CORE}" --additional-urls "$CORE_INDEX"
 
-      - name: Version ermitteln
-        id: ver
-        run: |
-          FW=$(grep -oP '#define FW_VERSION "\K[^"]+' SnackTrain/SnackTrain.ino)
-          echo "fw=$FW" >> "$GITHUB_OUTPUT"
-          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v$FW" != "${GITHUB_REF_NAME}" ]; then
-            echo "::error::Tag ${GITHUB_REF_NAME} passt nicht zu FW_VERSION $FW in SnackTrain.ino"
-            exit 1
-          fi
-
       - name: Firmware kompilieren
+        if: steps.ver.outputs.publish == 'true'
         run: arduino-cli compile -b "$FQBN" --warnings all --output-dir build SnackTrain
 
       - name: Installer-Seite zusammenstellen
+        if: steps.ver.outputs.publish == 'true'
         run: |
           FW="${{ steps.ver.outputs.fw }}"
           BIN="SnackTrain-v${FW}-ESP32C3.bin"
@@ -68,15 +87,13 @@ jobs:
           EOF
           ls -la site
 
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: site
-
       - name: GitHub-Release erstellen
-        if: github.ref_type == 'tag'
+        if: steps.ver.outputs.publish == 'true' && steps.ver.outputs.release_exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
-          name: SnackTrain ${{ github.ref_name }}
+          tag_name: v${{ steps.ver.outputs.fw }}
+          target_commitish: ${{ github.sha }}
+          name: SnackTrain v${{ steps.ver.outputs.fw }}
           generate_release_notes: true
           files: |
             site/SnackTrain-v*.bin
@@ -91,8 +108,14 @@ jobs:
 
             Gebaut mit ESP32-Arduino-Core ${{ env.ESP32_CORE }}.
 
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.ver.outputs.publish == 'true'
+        with:
+          path: site
+
   deploy:
     needs: build
+    if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
