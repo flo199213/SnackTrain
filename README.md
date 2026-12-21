@@ -24,7 +24,7 @@ Alternativ liegt jedem [Release](https://github.com/flo199213/SnackTrain/release
 (`SnackTrain-vX.Y.Z-ESP32C3.bin`, Adresse `0x0`):
 
 ```bash
-esptool --chip esp32c3 write-flash 0x0 SnackTrain-v1.0.0-ESP32C3.bin
+esptool --chip esp32c3 write-flash 0x0 SnackTrain-v1.0.1-ESP32C3.bin
 ```
 
 ## Entwicklung (Arduino IDE 2)

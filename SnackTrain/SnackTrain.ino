@@ -43,7 +43,7 @@
 // Globale Einstellungen
 // =====================================================================
 
-#define FW_VERSION "1.0.0"
+#define FW_VERSION "1.0.1"
 
 // --- Pins ---
 #define PIN_LED_FWD 3  // LED Vorwaertsfahrt
