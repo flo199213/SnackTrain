@@ -55,7 +55,7 @@
 #define WIFI_CHANNEL 6
 #define WIFI_TX_POWER WIFI_POWER_8_5dBm  // Viele C3 Super Minis verbinden mit reduzierter Sendeleistung zuverlaessiger
 #define WS_PORT 81
-#define WS_TIMEOUT_MS 500  // Client sendet alle 100 ms; bleibt ein Update laenger aus -> Lok haelt an.
+#define WS_TIMEOUT_MS 300  // Client sendet alle 100 ms; bleibt ein Update laenger aus -> Lok haelt an.
                            // Gilt nur, wenn "Hebel springt auf 0 zurueck" aktiv ist. Sonst faehrt die Lok
                            // mit dem letzten Wert weiter (auch bei ausgeschaltetem Handy-Display).
 #define DEBUG_STATS 1      // 1 = Diagnose: beliebiges Zeichen auf der seriellen Schnittstelle sendet Statistik
@@ -285,16 +285,19 @@ void startWifi() {
   wsServer.begin();
 }
 
-void loopWifiMode(uint32_t now) {
+void loopWifiMode() {
   dnsServer.processNextRequest();
   webServer.handleClient();
   wsServer.loop();
+  // Zeit erst NACH der Netzwerkverarbeitung lesen: ein gerade empfangenes Update
+  // darf nicht "in der Zukunft" liegen (sonst Unterlauf -> scheinbarer Timeout)
+  uint32_t now = millis();
 
   bool stationConnected = WiFi.softAPgetStationNum() > 0;
   int speed = leverValue * maxSpeed / 100;
   if (springBack) {
     // Totmann-Funktion: nur solange der Client regelmaessig sendet
-    bool alive = stationConnected && wsServer.connected() && (now - lastUpdateMs) <= WS_TIMEOUT_MS;
+    bool alive = stationConnected && wsServer.connected() && (int32_t)(now - lastUpdateMs) <= WS_TIMEOUT_MS;
 #if DEBUG_STATS
     static bool wasAlive = false;
     if (wasAlive && !alive && speed != 0) statTimeouts++;
@@ -359,7 +362,7 @@ void loop() {
   uint32_t now = millis();
   switch (mode) {
     case MODE_WIFI:
-      loopWifiMode(now);
+      loopWifiMode();
       break;
     case MODE_FORWARD:
       showDriveLights(true, now);
