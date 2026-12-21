@@ -118,10 +118,10 @@ static volatile bool clientOpen = false;    // WebSocket verbunden
 static volatile bool stationConnected = false;
 
 #if DEBUG_STATS
-static volatile uint32_t statMaxGapMs = 0;   // groesster Abstand zwischen zwei Hebel-Updates
-static volatile uint32_t statMaxLoopMs = 0;  // laengster Durchlauf von loop()
-static volatile uint32_t statTimeouts = 0;   // wie oft der Timeout die Lok angehalten hat
-static volatile uint32_t statUpdates = 0;
+static uint32_t statMaxGapMs = 0;   // groesster Abstand zwischen zwei Hebel-Updates
+static uint32_t statMaxLoopMs = 0;  // laengster Durchlauf von loop()
+static uint32_t statTimeouts = 0;   // wie oft der Timeout die Lok angehalten hat
+static uint32_t statUpdates = 0;
 #endif
 
 // ---------------------------------------------------------------------
