@@ -18,7 +18,7 @@ font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;touch-action:no
 -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 html{overflow-y:scroll;scrollbar-width:none}html::-webkit-scrollbar{display:none}
 body{height:calc(100% + 8px)}
-#w{position:fixed;inset:0;box-sizing:border-box;padding:max(2.5vmin,env(safe-area-inset-top)) max(2.5vmin,env(safe-area-inset-right)) max(2.5vmin,env(safe-area-inset-bottom)) max(2.5vmin,env(safe-area-inset-left))}
+#w{position:fixed;top:0;right:0;bottom:0;left:0;box-sizing:border-box;padding:2.5vmin;padding:max(2.5vmin,env(safe-area-inset-top)) max(2.5vmin,env(safe-area-inset-right)) max(2.5vmin,env(safe-area-inset-bottom)) max(2.5vmin,env(safe-area-inset-left))}
 #s{display:block;width:100%;height:100%;cursor:grab}
 #s:active{cursor:grabbing}
 text{font-weight:800;fill:#f6ecd4}
@@ -35,22 +35,24 @@ text{font-weight:800;fill:#f6ecd4}
 #gr{animation:sp 6s linear infinite paused;transform-origin:166px 34px}
 .f #gr,.r #gr{animation-play-state:running}
 @keyframes sp{to{transform:rotate(360deg)}}
-#dlg{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,8,20,.6);
+#dlg{position:fixed;top:0;right:0;bottom:0;left:0;display:flex;align-items:center;justify-content:center;background:rgba(5,8,20,.6);
 -webkit-backdrop-filter:blur(4px);backdrop-filter:blur(4px)}
 [hidden]{display:none!important}
-.card{width:min(320px,86vw);box-sizing:border-box;padding:22px;border-radius:22px;background:#232a3e;border:2px solid #e9b949;
+.card{width:86vw;max-width:320px;box-sizing:border-box;padding:22px;border-radius:22px;background:#232a3e;border:2px solid #e9b949;
 box-shadow:0 12px 40px #0008;animation:pop .2s ease-out}
 @keyframes pop{from{transform:scale(.85);opacity:0}}
 h2{margin:0 0 18px;font-size:20px}
-.row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 18px;font-size:15px}
+.row{display:flex;align-items:center;justify-content:space-between;margin:0 0 18px;font-size:15px}
 input[type=range]{width:100%;margin:0 0 22px;accent-color:#e9b949;height:28px}
 .row input{display:none}
+.row>b,.sw{margin-left:12px}
 .sw{flex:none;width:48px;height:28px;border-radius:14px;background:#4b5470;position:relative;transition:background .2s}
 .sw:after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#f6ecd4;transition:transform .2s}
 .row input:checked+.sw{background:#e9b949}
 .row input:checked+.sw:after{transform:translateX(20px)}
 button{width:100%;padding:12px;border:0;border-radius:14px;background:#e63946;color:#fff;font:inherit;font-size:16px;font-weight:800}
 button:active{transform:scale(.97)}
+#fw{margin:14px 0 0;text-align:center;font-size:11px;color:#9aa3bd}
 </style>
 </head><body>
 <div id="w">
@@ -95,6 +97,7 @@ button:active{transform:scale(.97)}
 <input type="range" id="vm" min="10" max="100" step="5" value="60">
 <label class="row"><span>Hebel springt auf 0 zurück</span><input type="checkbox" id="sp"><i class="sw"></i></label>
 <button id="ok">Fertig</button>
+<p id="fw"></p>
 </div></div>
 <script>
 (()=>{
@@ -118,15 +121,22 @@ S.setAttribute('class',e>0?'f':e<0?'r':'');
 function svgY(ev){const p=S.createSVGPoint();p.x=ev.clientX;p.y=ev.clientY;return p.matrixTransform(S.getScreenCTM().inverse()).y}
 function set(v){v=Math.max(-100,Math.min(100,v));if(Math.abs(v)<4)v=0;
 if((v==0)!=(pos==0)&&navigator.vibrate)navigator.vibrate(12);pos=v;draw()}
-S.addEventListener('pointerdown',e=>{
-if(e.target.closest('#gear')){openDlg();return}
+function down(e){
+if(e.target.closest&&e.target.closest('#gear')){openDlg();return}
 const y=svgY(e),hy=Z-pos*R/100;
 drag={id:e.pointerId,o:Math.abs(y-hy)<24?hy-y:0};
-cancelAnimationFrame(anim);S.setPointerCapture(e.pointerId);move(e);e.preventDefault()});
+cancelAnimationFrame(anim);try{S.setPointerCapture(e.pointerId)}catch(x){}move(e);e.preventDefault()}
 function move(e){if(drag&&e.pointerId==drag.id)set((Z-(svgY(e)+drag.o))*100/R)}
 function up(e){if(!drag||e.pointerId!=drag.id)return;drag=null;if(cfg.s)spring()}
-S.addEventListener('pointermove',move);
+if(window.PointerEvent){
+S.addEventListener('pointerdown',down);S.addEventListener('pointermove',move);
 ['pointerup','pointercancel','lostpointercapture'].forEach(n=>S.addEventListener(n,up));
+}else{ // aeltere iOS-Versionen ohne Pointer Events
+const tw=f=>e=>{const t=e.changedTouches[0];f({pointerId:1,clientX:t.clientX,clientY:t.clientY,target:e.target,preventDefault:()=>e.preventDefault()})};
+S.addEventListener('touchstart',tw(down),{passive:false});S.addEventListener('touchmove',tw(move),{passive:false});
+S.addEventListener('touchend',tw(up));S.addEventListener('touchcancel',tw(up));
+S.addEventListener('mousedown',down);addEventListener('mousemove',move);addEventListener('mouseup',up);
+}
 function spring(){const s=pos,t0=performance.now();cancelAnimationFrame(anim);
 const f=t=>{const k=Math.min(1,(t-t0)/380);pos=k<1?s*Math.pow(1-k,3):0;draw();if(k<1)anim=requestAnimationFrame(f)};
 anim=requestAnimationFrame(f)}
@@ -140,19 +150,20 @@ $('ok').onclick=()=>{save();D.hidden=true;if(cfg.s&&!drag)spring()};
 D.addEventListener('pointerdown',e=>{if(e.target==D)$('ok').onclick()});
 // WebSocket
 function conn(){
-ws=new WebSocket('ws://'+(location.hostname||'192.168.4.1')+':81/');
-ws.onopen=()=>L.classList.add('on');
-ws.onclose=()=>{L.classList.remove('on');setTimeout(conn,1000)};
-ws.onerror=()=>ws.close();
+const w=ws=new WebSocket('ws://'+(location.hostname||'192.168.4.1')+':81/');
+const guard=setTimeout(()=>{if(w.readyState!=1)w.close()},4000); // haengender Verbindungsaufbau
+w.onopen=()=>{clearTimeout(guard);L.classList.add('on')};
+w.onclose=()=>{clearTimeout(guard);L.classList.remove('on');if(ws==w)setTimeout(conn,1000)};
+w.onerror=()=>w.close();
 ws.onmessage=e=>{const m=String(e.data);if(m[0]=='c'){const a=m.slice(2).split(',');cfg.v=+a[0]||60;cfg.s=+a[1];
-if(a.length>2&&!drag){cancelAnimationFrame(anim);pos=+a[2]||0}sync();draw()}};
+if(a.length>2&&!drag){cancelAnimationFrame(anim);pos=+a[2]||0}if(a[3])$('fw').textContent='Firmware v'+a[3];sync();draw()}};
 }
 setInterval(()=>{if(ws&&ws.readyState==1)ws.send('t:'+Math.round(pos))},100);
 // Display aus / Tab im Hintergrund: mit Rueckfederung anhalten, sonst weiterfahren
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&cfg.s)stop()});
 // Pull-to-Refresh verhindern: Chrome -> touchmove blockieren; Androids Captive-Portal-App
 // (SwipeRefreshLayout) -> Seite immer 1px nach unten gescrollt halten, dann loest es nicht aus
-const pin=()=>{if(window.scrollY<1)window.scrollTo(0,1)};
+const pin=()=>{if((window.pageYOffset||0)<1)window.scrollTo(0,1)};
 window.addEventListener('scroll',pin);window.addEventListener('resize',pin);setTimeout(pin,50);
 document.addEventListener('touchmove',e=>{if(e.target.tagName!='INPUT')e.preventDefault()},{passive:false});
 document.addEventListener('contextmenu',e=>e.preventDefault());

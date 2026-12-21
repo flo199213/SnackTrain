@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SnackTrain – Firmware installieren</title>
+<meta name="theme-color" content="#0c1022">
+<script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:radial-gradient(circle at 50% 0,#24325e,#0c1022 70%);color:#f6ecd4;
+font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;justify-content:center;padding:32px 16px}
+main{width:100%;max-width:640px}
+h1{margin:0;font-size:34px;letter-spacing:.5px}
+h1 span{color:#e9b949}
+.sub{margin:4px 0 24px;color:#9aa3bd}
+.hero{background:#fff;border-radius:22px;padding:18px;border:3px solid #e9b949;box-shadow:0 14px 40px #0008}
+.hero img{display:block;width:100%;height:auto}
+.card{margin-top:22px;background:#232a3e;border:2px solid #39415c;border-radius:20px;padding:22px}
+ol{margin:0;padding:0;list-style:none;counter-reset:s}
+ol li{counter-increment:s;position:relative;padding:0 0 16px 46px}
+ol li:last-child{padding-bottom:0}
+ol li:before{content:counter(s);position:absolute;left:0;top:-2px;width:32px;height:32px;border-radius:50%;background:#e9b949;
+color:#232a3e;font-weight:800;display:flex;align-items:center;justify-content:center}
+b{color:#fff}
+.install{display:flex;flex-direction:column;align-items:center;gap:10px;margin:26px 0 6px}
+.btn{display:inline-block;border:0;border-radius:16px;background:#e63946;color:#fff;font:inherit;font-size:19px;font-weight:800;
+padding:16px 30px;cursor:pointer;box-shadow:0 6px 0 #9b1c27;transition:transform .1s}
+.btn:active{transform:translateY(3px);box-shadow:0 3px 0 #9b1c27}
+.ver{color:#9aa3bd;font-size:14px}
+.warn{background:#3b2a1a;border:2px solid #fb923c;border-radius:14px;padding:12px 16px;color:#fde2c8}
+.links{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;margin-top:22px}
+.links a{color:#e9b949;font-weight:700;text-decoration:none;border:2px solid #e9b949;border-radius:12px;padding:8px 14px}
+.links a:hover{background:#e9b94922}
+details{margin-top:14px}
+summary{cursor:pointer;font-weight:700}
+small{color:#9aa3bd}
+</style>
+</head>
+<body>
+<main>
+<h1>🚂 Snack<span>Train</span></h1>
+<p class="sub">Firmware direkt im Browser auf einen ESP32-C3 Super Mini installieren.</p>
+
+<div class="hero"><img src="loco.jpg" alt="SnackTrain Lok" width="790" height="280"></div>
+
+<div class="card">
+<ol>
+<li><b>ESP32-C3 per USB-C-Kabel</b> mit dem Computer verbinden (ein Datenkabel, kein reines Ladekabel).</li>
+<li>Auf <b>„Firmware installieren“</b> klicken und den Port <b>„USB JTAG/serial debug unit“</b> wählen.</li>
+<li><b>„Gerät löschen“</b> bestätigen (empfohlen) und warten, bis die Installation fertig ist.</li>
+<li>USB-Kabel abziehen und wieder einstecken: Beide LEDs pulsieren <b>einmal</b>, die Lok startet im WLAN-Modus.</li>
+</ol>
+
+<div class="install">
+<esp-web-install-button manifest="manifest.json">
+<button slot="activate" class="btn">⚡ Firmware installieren</button>
+<div slot="unsupported" class="warn">Dieser Browser unterstützt kein Web Serial. Bitte <b>Chrome</b>, <b>Edge</b> oder <b>Opera</b> auf einem Computer (Windows, macOS, Linux, ChromeOS) verwenden.</div>
+<div slot="not-allowed" class="warn">Web Serial funktioniert nur über eine sichere Verbindung (https).</div>
+</esp-web-install-button>
+<span class="ver" id="ver"></span>
+</div>
+
+<details>
+<summary>Es erscheint kein Port?</summary>
+<p><small>BOOT-Taste am ESP32-C3 gedrückt halten, USB-Kabel einstecken, Taste loslassen und erneut auf „Firmware installieren“ klicken.
+Nach der Installation einmal die RESET-Taste drücken oder das Kabel neu einstecken. Unter Windows wird kein zusätzlicher Treiber benötigt.</small></p>
+</details>
+</div>
+
+<div class="links">
+<a href="SnackTrain-Anleitung.pdf">📄 Bedienungsanleitung</a>
+<a href="https://github.com/flo199213/SnackTrain/releases/latest">📦 Releases auf GitHub</a>
+<a href="https://github.com/flo199213/SnackTrain">💻 Quellcode</a>
+</div>
+</main>
+<script>
+fetch('manifest.json').then(r=>r.json()).then(m=>{document.getElementById('ver').textContent='Version '+m.version}).catch(()=>{});
+</script>
+</body>
+</html>

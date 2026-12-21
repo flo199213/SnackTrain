@@ -8,12 +8,20 @@
  *           SG90 Continuous Servo (Signal) -> GPIO9
  *
  * Es werden ausschliesslich Bibliotheken verwendet, die im ESP32-Boardpaket
- * enthalten sind (WiFi, WebServer, DNSServer, Preferences, mbedTLS).
+ * enthalten sind (WiFi, WebServer, DNSServer, Preferences).
  *
  * Betriebsmodi (schalten bei jedem Einschalten weiter, nichtfluechtig gespeichert):
  *   1 = WLAN-Steuerung (Access Point "SnackTrain" + Webseite mit Gashebel)
  *   2 = Lokal vorwaerts mit SERVO_LOCAL_SPEED_PERCENT
  *   3 = Lokal rueckwaerts mit SERVO_LOCAL_SPEED_PERCENT
+ *
+ * Architektur (Ausfallsicherheit):
+ *   - controlTask (hohe Prioritaet, alle 5 ms): LEDs, Servo und Totmann-Timeout.
+ *     Laeuft unabhaengig vom Netzwerk, ein haengender HTTP-Client kann die Lok
+ *     daher nie "mit Gas" weiterfahren lassen.
+ *   - loop(): DNS, Webserver, WebSocket.
+ *   - Beide Tasks werden vom Task-Watchdog ueberwacht (Neustart nach WDT_TIMEOUT_MS Haenger).
+ *     Ein Watchdog-Neustart schaltet den Modus nicht weiter, die Lok steht danach.
  */
 
 #include <WiFi.h>
@@ -21,12 +29,19 @@
 #include <DNSServer.h>
 #include <Preferences.h>
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 #include "MiniWebSocket.h"
 #include "WebPage.h"
+
+#if !defined(ESP_ARDUINO_VERSION_MAJOR) || ESP_ARDUINO_VERSION_MAJOR < 3
+#error "SnackTrain benoetigt das Boardpaket 'esp32' von Espressif ab Version 3.0"
+#endif
 
 // =====================================================================
 // Globale Einstellungen
 // =====================================================================
+
+#define FW_VERSION "1.0.0"
 
 // --- Pins ---
 #define PIN_LED_FWD 3  // LED Vorwaertsfahrt
@@ -48,17 +63,19 @@
 // --- Modusumschaltung ---
 #define MODE_COUNT 3
 #define MODE_ADVANCE_ONLY_ON_POWERON 1  // 1 = nur echtes Einschalten (bzw. Reset-Taste) schaltet weiter,
-                                        //     nicht Brownout/Absturz/Neustart nach dem Hochladen
+                                        //     nicht Brownout/Watchdog/Neustart nach dem Hochladen
 
 // --- WLAN ---
 #define WIFI_SSID "SnackTrain"
-#define WIFI_CHANNEL 6
+#define WIFI_CHANNEL 6                   // 1..11 ist weltweit erlaubt
 #define WIFI_TX_POWER WIFI_POWER_8_5dBm  // Viele C3 Super Minis verbinden mit reduzierter Sendeleistung zuverlaessiger
 #define WS_PORT 81
 #define WS_TIMEOUT_MS 300  // Client sendet alle 100 ms; bleibt ein Update laenger aus -> Lok haelt an.
                            // Gilt nur, wenn "Hebel springt auf 0 zurueck" aktiv ist. Sonst faehrt die Lok
                            // mit dem letzten Wert weiter (auch bei ausgeschaltetem Handy-Display).
+#ifndef DEBUG_STATS
 #define DEBUG_STATS 0      // 1 = Diagnose: beliebiges Zeichen auf der seriellen Schnittstelle sendet Statistik
+#endif
 
 // --- Voreinstellungen Webseite (werden im Flash gespeichert, sobald geaendert) ---
 #define DEFAULT_MAX_SPEED 60  // % maximale Geschwindigkeit mit dem Hebel
@@ -74,6 +91,12 @@
 #define FLASH_PERIOD_MS 1000       // Warten auf WLAN-Client: Blitz-Periode
 #define FLASH_ON_MS 40             //   Blitzdauer
 
+// --- Tasks ---
+#define CONTROL_PERIOD_MS 5
+#define CONTROL_TASK_PRIO 3        // hoeher als loop() (1), niedriger als WLAN-Stack
+#define STATION_POLL_MS 200
+#define WDT_TIMEOUT_MS 12000       // > 10 s: NetworkClient::write() kann bei toten Clients bis ~10 s blockieren
+
 // =====================================================================
 
 enum Mode : uint8_t { MODE_WIFI = 1, MODE_FORWARD = 2, MODE_REVERSE = 3 };
@@ -86,16 +109,19 @@ static WebServer webServer(80);
 static MiniWebSocketServer wsServer(WS_PORT);
 static const IPAddress apIP(192, 168, 4, 1);
 
-static int leverValue = 0;          // vom Client: -100..100 (Hebelstellung)
-static uint32_t lastUpdateMs = 0;   // letzter Wert vom Client
-static uint8_t maxSpeed = DEFAULT_MAX_SPEED;
-static bool springBack = DEFAULT_SPRING_BACK;
+// Von loop() geschrieben, von controlTask gelesen (32-Bit-Zugriffe sind atomar)
+static volatile int32_t leverValue = 0;     // vom Client: -100..100 (Hebelstellung)
+static volatile uint32_t lastUpdateMs = 0;  // letzter Wert vom Client
+static volatile uint8_t maxSpeed = DEFAULT_MAX_SPEED;
+static volatile bool springBack = DEFAULT_SPRING_BACK;
+static volatile bool clientOpen = false;    // WebSocket verbunden
+static volatile bool stationConnected = false;
 
 #if DEBUG_STATS
-static uint32_t statMaxGapMs = 0;    // groesster Abstand zwischen zwei Hebel-Updates
-static uint32_t statMaxLoopMs = 0;   // laengster Durchlauf von loop()
-static uint32_t statTimeouts = 0;    // wie oft der Timeout die Lok angehalten hat
-static uint32_t statUpdates = 0;
+static volatile uint32_t statMaxGapMs = 0;   // groesster Abstand zwischen zwei Hebel-Updates
+static volatile uint32_t statMaxLoopMs = 0;  // laengster Durchlauf von loop()
+static volatile uint32_t statTimeouts = 0;   // wie oft der Timeout die Lok angehalten hat
+static volatile uint32_t statUpdates = 0;
 #endif
 
 // ---------------------------------------------------------------------
@@ -175,129 +201,14 @@ void servoSetSpeed(int percent) {  // -100 (rueckwaerts) .. +100 (vorwaerts)
 }
 
 // ---------------------------------------------------------------------
-// Modus (nichtfluechtig)
+// Steuer-Task: LEDs, Servo, Totmann-Timeout
 // ---------------------------------------------------------------------
 
-uint8_t determineMode() {
-  prefs.begin("snacktrain", false);
-  uint8_t m = prefs.getUChar("mode", 0);
-  bool advance = true;
-#if MODE_ADVANCE_ONLY_ON_POWERON
-  advance = (esp_reset_reason() == ESP_RST_POWERON);
-#endif
-  if (m < 1 || m > MODE_COUNT) {
-    m = MODE_WIFI;  // erster Start
-  } else if (advance) {
-    m = (m % MODE_COUNT) + 1;
-  }
-  if (prefs.getUChar("mode", 0) != m) prefs.putUChar("mode", m);  // Flash nur bei Aenderung beschreiben
-  maxSpeed = constrain(prefs.getUChar("vmax", DEFAULT_MAX_SPEED), MIN_MAX_SPEED, 100);
-  springBack = prefs.getBool("spring", DEFAULT_SPRING_BACK);
-  return m;
-}
-
-// ---------------------------------------------------------------------
-// Webserver / Captive Portal
-// ---------------------------------------------------------------------
-
-void redirectToPortal() {
-  webServer.sendHeader("Location", String("http://") + apIP.toString() + "/", true);
-  webServer.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  webServer.send(302, "text/plain", "");
-}
-
-// Anfragen an fremde Hostnamen (Connectivity-Checks von Android, iOS, Windows,
-// Linux, Firefox ...) werden auf die eigene Seite umgeleitet -> Captive Portal
-bool isForeignHost() {
-  String host = webServer.hostHeader();
-  String ip = apIP.toString();
-  return !(host == ip || host == ip + ":80");
-}
-
-void handleRoot() {
-  if (isForeignHost()) {
-    redirectToPortal();
-    return;
-  }
-  webServer.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-  webServer.send(200, "text/html; charset=utf-8", INDEX_HTML);
-}
-
-void sendConfig() {
-  char msg[24];
-  snprintf(msg, sizeof(msg), "c:%u,%u,%d", maxSpeed, springBack ? 1 : 0, leverValue);
-  wsServer.sendText(msg);
-}
-
-void onWsConnection(bool connected) {
-  // Ohne Rueckfeder-Modus behaelt die Lok ihren Wert (Display aus, Verbindung weg)
-  if (springBack) leverValue = 0;
-  lastUpdateMs = millis();
-  if (connected) sendConfig();
-}
-
-// Protokoll (Text):
-//   Client -> ESP:  "t:<-100..100>"         Hebelstellung (alle 100 ms)
-//                   "s:<maxSpeed>,<0|1>"     Einstellungen speichern
-//   ESP -> Client:  "c:<maxSpeed>,<0|1>,<hebel>"  Einstellungen + aktuelle Hebelstellung
-void onWsMessage(const char *msg, size_t len) {
-  if (len < 3 || msg[1] != ':') return;
-  if (msg[0] == 't') {
-    uint32_t now = millis();
-#if DEBUG_STATS
-    if (now - lastUpdateMs > statMaxGapMs) statMaxGapMs = now - lastUpdateMs;
-    statUpdates++;
-#endif
-    leverValue = constrain(atoi(msg + 2), -100, 100);
-    lastUpdateMs = now;
-  } else if (msg[0] == 's') {
-    int v = 0, s = 0;
-    if (sscanf(msg + 2, "%d,%d", &v, &s) == 2) {
-      uint8_t newMax = constrain(v, MIN_MAX_SPEED, 100);
-      bool newSpring = (s != 0);
-      if (newMax != maxSpeed) prefs.putUChar("vmax", newMax);
-      if (newSpring != springBack) prefs.putBool("spring", newSpring);
-      maxSpeed = newMax;
-      springBack = newSpring;
-      sendConfig();
-    }
-  }
-}
-
-void startWifi() {
-  WiFi.mode(WIFI_AP);
-  WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
-  WiFi.softAP(WIFI_SSID, nullptr, WIFI_CHANNEL, 0, 1);  // offen, max. 1 Client
-  WiFi.setTxPower(WIFI_TX_POWER);
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 2)
-  WiFi.AP.enableDhcpCaptivePortal();  // DHCP-Option 114 (neuere Android/iOS-Versionen)
-#endif
-
-  dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
-  dnsServer.start(53, "*", apIP);  // jeder Hostname -> ESP
-
-  webServer.on("/", handleRoot);
-  webServer.onNotFound(redirectToPortal);
-  webServer.begin();
-
-  wsServer.onConnection(onWsConnection);
-  wsServer.onMessage(onWsMessage);
-  wsServer.begin();
-}
-
-void loopWifiMode() {
-  dnsServer.processNextRequest();
-  webServer.handleClient();
-  wsServer.loop();
-  // Zeit erst NACH der Netzwerkverarbeitung lesen: ein gerade empfangenes Update
-  // darf nicht "in der Zukunft" liegen (sonst Unterlauf -> scheinbarer Timeout)
-  uint32_t now = millis();
-
-  bool stationConnected = WiFi.softAPgetStationNum() > 0;
+void updateWifiOutputs(uint32_t now) {
   int speed = leverValue * maxSpeed / 100;
   if (springBack) {
     // Totmann-Funktion: nur solange der Client regelmaessig sendet
-    bool alive = stationConnected && wsServer.connected() && (int32_t)(now - lastUpdateMs) <= WS_TIMEOUT_MS;
+    bool alive = stationConnected && clientOpen && (int32_t)(now - lastUpdateMs) <= WS_TIMEOUT_MS;
 #if DEBUG_STATS
     static bool wasAlive = false;
     if (wasAlive && !alive && speed != 0) statTimeouts++;
@@ -311,31 +222,198 @@ void loopWifiMode() {
     showDriveLights(true, now);
   } else if (speed < 0) {
     showDriveLights(false, now);
-  } else if (stationConnected) {
-    int v = tailValue(now);
-    setLed(PIN_LED_FWD, v);
-    setLed(PIN_LED_REV, v);
   } else {
-    int v = flashValue(now);
+    int v = stationConnected ? tailValue(now) : flashValue(now);
     setLed(PIN_LED_FWD, v);
     setLed(PIN_LED_REV, v);
   }
 }
 
+void controlTask(void *) {
+  esp_task_wdt_add(nullptr);  // Watchdog ueberwacht auch diese Task
+  TickType_t lastWake = xTaskGetTickCount();
+  for (;;) {
+    uint32_t now = millis();
+    switch (mode) {
+      case MODE_WIFI:
+        updateWifiOutputs(now);
+        break;
+      case MODE_FORWARD:
+        servoSetSpeed(SERVO_LOCAL_SPEED_PERCENT);
+        showDriveLights(true, now);
+        break;
+      case MODE_REVERSE:
+        servoSetSpeed(-SERVO_LOCAL_SPEED_PERCENT);
+        showDriveLights(false, now);
+        break;
+    }
+    esp_task_wdt_reset();
+    vTaskDelayUntil(&lastWake, pdMS_TO_TICKS(CONTROL_PERIOD_MS));
+  }
+}
+
 // ---------------------------------------------------------------------
+// Modus (nichtfluechtig)
+// ---------------------------------------------------------------------
+
+uint8_t determineMode() {
+  if (!prefs.begin("snacktrain", false)) return MODE_WIFI;  // NVS defekt -> sicherer Standard
+  uint8_t stored = prefs.getUChar("mode", 0);
+  uint8_t m = stored;
+  bool advance = true;
+#if MODE_ADVANCE_ONLY_ON_POWERON
+  advance = (esp_reset_reason() == ESP_RST_POWERON);
+#endif
+  if (m < 1 || m > MODE_COUNT) {
+    m = MODE_WIFI;  // erster Start
+  } else if (advance) {
+    m = (m % MODE_COUNT) + 1;
+  }
+  if (stored != m) prefs.putUChar("mode", m);  // Flash nur bei Aenderung beschreiben
+  maxSpeed = constrain(prefs.getUChar("vmax", DEFAULT_MAX_SPEED), MIN_MAX_SPEED, 100);
+  springBack = prefs.getBool("spring", DEFAULT_SPRING_BACK);
+  return m;
+}
+
+// ---------------------------------------------------------------------
+// Webserver / Captive Portal
+// ---------------------------------------------------------------------
+
+void sendNoCache() {
+  webServer.sendHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+  webServer.sendHeader("Pragma", "no-cache");
+  webServer.sendHeader("Expires", "-1");
+}
+
+void redirectToPortal() {
+  webServer.sendHeader("Location", String("http://") + apIP.toString() + "/", true);
+  sendNoCache();
+  webServer.send(302, "text/plain", "");
+}
+
+// Anfragen an fremde Hostnamen (Connectivity-Checks von Android, iOS, Windows,
+// Linux, Firefox ...) werden auf die eigene Seite umgeleitet -> Captive Portal
+bool isForeignHost() {
+  String host = webServer.hostHeader();
+  String ip = apIP.toString();
+  return !(host == ip || host == ip + ":80");
+}
+
+void handleRoot() {
+  // RFC 8908: DHCP-Option 114 zeigt auf diese Adresse, neuere Android/iOS fragen hier JSON ab
+  if (webServer.header("Accept").indexOf("application/captive+json") >= 0) {
+    sendNoCache();
+    webServer.send(200, "application/captive+json",
+                   String("{\"captive\":true,\"user-portal-url\":\"http://") + apIP.toString() + "/\"}");
+    return;
+  }
+  if (isForeignHost()) {
+    redirectToPortal();
+    return;
+  }
+  sendNoCache();
+  webServer.send(200, "text/html; charset=utf-8", INDEX_HTML);
+}
+
+void sendConfig() {
+  char msg[48];
+  snprintf(msg, sizeof(msg), "c:%u,%u,%d,%s", maxSpeed, springBack ? 1 : 0, (int)leverValue, FW_VERSION);
+  wsServer.sendText(msg);
+}
+
+void onWsConnection(bool connected) {
+  clientOpen = connected;
+  // Ohne Rueckfeder-Modus behaelt die Lok ihren Wert (Display aus, Verbindung weg)
+  if (springBack) leverValue = 0;
+  lastUpdateMs = millis();
+  if (connected) sendConfig();
+}
+
+// Protokoll (Text):
+//   Client -> ESP:  "t:<-100..100>"         Hebelstellung (alle 100 ms)
+//                   "s:<maxSpeed>,<0|1>"     Einstellungen speichern
+//   ESP -> Client:  "c:<maxSpeed>,<0|1>,<hebel>,<version>"  Einstellungen + Hebelstellung
+void onWsMessage(const char *msg, size_t len) {
+  if (len < 3 || msg[1] != ':') return;
+  if (msg[0] == 't') {
+    int32_t v = constrain(atoi(msg + 2), -100, 100);
+    uint32_t now = millis();
+#if DEBUG_STATS
+    if (now - lastUpdateMs > statMaxGapMs) statMaxGapMs = now - lastUpdateMs;
+    statUpdates++;
+#endif
+    leverValue = v;
+    lastUpdateMs = now;
+  } else if (msg[0] == 's') {
+    int v = 0, s = 0;
+    if (sscanf(msg + 2, "%d,%d", &v, &s) == 2) {
+      uint8_t newMax = constrain(v, MIN_MAX_SPEED, 100);
+      bool newSpring = (s != 0);
+      if (newMax != maxSpeed) prefs.putUChar("vmax", newMax);
+      if (newSpring != springBack) prefs.putBool("spring", newSpring);
+      maxSpeed = newMax;
+      springBack = newSpring;
+      lastUpdateMs = millis();  // Umschalten auf Rueckfederung nicht sofort als Timeout werten
+      sendConfig();
+    }
+  }
+}
+
+void startWifi() {
+  WiFi.persistent(false);  // WLAN-Konfiguration nicht bei jedem Start ins Flash schreiben
+  WiFi.mode(WIFI_AP);
+  WiFi.softAPConfig(apIP, apIP, IPAddress(255, 255, 255, 0));
+  if (!WiFi.softAP(WIFI_SSID, nullptr, WIFI_CHANNEL, 0, 1)) {  // offen, max. 1 Client
+    delay(1000);
+    ESP.restart();  // sollte nie passieren; Neustart ist besser als ein stummer Zug
+  }
+  WiFi.setTxPower(WIFI_TX_POWER);
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 2)
+  WiFi.AP.enableDhcpCaptivePortal();  // DHCP-Option 114 (RFC 8910)
+#endif
+
+  dnsServer.setErrorReplyCode(DNSReplyCode::NoError);
+  dnsServer.start(53, "*", apIP);  // jeder Hostname -> ESP
+
+  static const char *headerKeys[] = { "Accept" };
+  webServer.collectHeaders(headerKeys, 1);
+  webServer.on("/", handleRoot);
+  webServer.on("/favicon.ico", []() { webServer.send(204); });
+  webServer.onNotFound(redirectToPortal);
+  webServer.begin();
+
+  wsServer.onConnection(onWsConnection);
+  wsServer.onMessage(onWsMessage);
+  wsServer.begin();
+}
+
+void loopWifi() {
+  dnsServer.processNextRequest();
+  webServer.handleClient();
+  wsServer.loop();
+
+  static uint32_t lastPoll = 0;
+  uint32_t now = millis();
+  if (now - lastPoll >= STATION_POLL_MS) {
+    lastPoll = now;
+    stationConnected = WiFi.softAPgetStationNum() > 0;
+  }
+}
 
 #if DEBUG_STATS
 void debugStats(uint32_t loopMs) {
   if (loopMs > statMaxLoopMs) statMaxLoopMs = loopMs;
   if (Serial.available() <= 0) return;
   while (Serial.available() > 0) Serial.read();
-  Serial.printf("STATS mode=%u updates=%lu maxGap=%lums timeouts=%lu maxLoop=%lums lever=%d vmax=%u spring=%u stations=%u ws=%u\n",
-                mode, (unsigned long)statUpdates, (unsigned long)statMaxGapMs, (unsigned long)statTimeouts,
-                (unsigned long)statMaxLoopMs, leverValue, maxSpeed, springBack, WiFi.softAPgetStationNum(),
-                wsServer.connected());
+  Serial.printf("STATS fw=%s mode=%u updates=%lu maxGap=%lums timeouts=%lu maxLoop=%lums lever=%d vmax=%u spring=%u stations=%u ws=%u heap=%lu minHeap=%lu\n",
+                FW_VERSION, mode, (unsigned long)statUpdates, (unsigned long)statMaxGapMs, (unsigned long)statTimeouts,
+                (unsigned long)statMaxLoopMs, (int)leverValue, maxSpeed, springBack, stationConnected, clientOpen,
+                (unsigned long)ESP.getFreeHeap(), (unsigned long)ESP.getMinFreeHeap());
   statMaxGapMs = statMaxLoopMs = statTimeouts = statUpdates = 0;
 }
 #endif
+
+// ---------------------------------------------------------------------
 
 void setup() {
 #if DEBUG_STATS
@@ -354,25 +432,27 @@ void setup() {
     startWifi();
   } else {
     WiFi.mode(WIFI_OFF);
-    servoSetSpeed(mode == MODE_FORWARD ? SERVO_LOCAL_SPEED_PERCENT : -SERVO_LOCAL_SPEED_PERCENT);
   }
+
+  esp_task_wdt_config_t wdtConfig = {};
+  wdtConfig.timeout_ms = WDT_TIMEOUT_MS;
+  wdtConfig.idle_core_mask = 0;
+  wdtConfig.trigger_panic = true;  // Panic -> automatischer Neustart
+  if (esp_task_wdt_reconfigure(&wdtConfig) != ESP_OK) esp_task_wdt_init(&wdtConfig);
+
+  xTaskCreate(controlTask, "control", 4096, nullptr, CONTROL_TASK_PRIO, nullptr);
+  enableLoopWDT();  // Watchdog fuer loop()
 }
 
 void loop() {
-  uint32_t now = millis();
-  switch (mode) {
-    case MODE_WIFI:
-      loopWifiMode();
-      break;
-    case MODE_FORWARD:
-      showDriveLights(true, now);
-      break;
-    case MODE_REVERSE:
-      showDriveLights(false, now);
-      break;
+  uint32_t start = millis();
+  if (mode == MODE_WIFI) {
+    loopWifi();
   }
 #if DEBUG_STATS
-  debugStats(millis() - now);
+  debugStats(millis() - start);
+#else
+  (void)start;
 #endif
-  delay(2);
+  delay(mode == MODE_WIFI ? 2 : 50);
 }

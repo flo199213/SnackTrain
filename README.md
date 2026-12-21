@@ -13,9 +13,23 @@ Arduino IDE 2, nur Bibliotheken aus dem ESP32-Boardpaket, keine zusätzlichen Bi
 
 Die LEDs werden ausschließlich per `analogWrite` angesteuert und nie über `LED_PWM_MAX` (Standard 180) hinaus.
 
-## Installation
+📄 **[Bedienungsanleitung (PDF)](docs/SnackTrain-Anleitung.pdf)**
 
-1. Arduino IDE 2 → Boardverwalter → **esp32 von Espressif** (Version ≥ 3.0) installieren.
+## Firmware installieren – im Browser
+
+**https://flo199213.github.io/SnackTrain/** mit Chrome oder Edge (Computer) öffnen, ESP32-C3 per USB anstecken
+und auf „Firmware installieren“ klicken. Es wird nichts installiert, keine Treiber, keine IDE.
+
+Alternativ liegt jedem [Release](https://github.com/flo199213/SnackTrain/releases) ein komplettes Abbild bei
+(`SnackTrain-vX.Y.Z-ESP32C3.bin`, Adresse `0x0`):
+
+```bash
+esptool --chip esp32c3 write-flash 0x0 SnackTrain-v1.0.0-ESP32C3.bin
+```
+
+## Entwicklung (Arduino IDE 2)
+
+1. Arduino IDE 2 → Boardverwalter → **esp32 von Espressif** (Version ≥ 3.0, getestet mit 3.3.11) installieren.
 2. Ordner `SnackTrain/` öffnen (`SnackTrain.ino`).
 3. Board: **ESP32C3 Dev Module**, *USB CDC On Boot: Enabled*.
 4. Hochladen.
@@ -41,8 +55,26 @@ Mit dem WLAN `SnackTrain` verbinden, das Captive Portal öffnet sich automatisch
 * Vertikaler Gashebel: nach oben vorwärts, nach unten rückwärts, Rastung bei 0.
 * Zahnrad → Einstellungen: maximale Geschwindigkeit und „Hebel springt auf 0 zurück“.
   Die Einstellungen werden auf dem ESP gespeichert.
-* Die Seite sendet alle 100 ms den Hebelwert per WebSocket (Port 81). Bleibt ein Update länger als
-  `WS_TIMEOUT_MS` aus, hält die Lok an.
+* Die Seite sendet alle 100 ms den Hebelwert per WebSocket (Port 81). Ist „Hebel springt auf 0 zurück“
+  aktiv und bleibt ein Update länger als `WS_TIMEOUT_MS` aus, hält die Lok an. Ohne Rückfederung fährt sie
+  mit dem letzten Wert weiter, auch bei ausgeschaltetem Display.
+
+## Release erstellen
+
+1. `FW_VERSION` in `SnackTrain/SnackTrain.ino` erhöhen (z. B. `1.0.1`) und committen.
+2. Tag pushen: `git tag v1.0.1 && git push origin v1.0.1`
+
+Die GitHub Action (`.github/workflows/release.yml`) baut die Firmware mit dem getesteten Core,
+erstellt das Release mit `.bin` und Anleitung und aktualisiert den Browser-Installer auf GitHub Pages.
+Passt der Tag nicht zu `FW_VERSION`, bricht sie ab.
+
+## Ausfallsicherheit
+
+* LEDs, Servo und Totmann-Timeout laufen in einer eigenen Task mit hoher Priorität, unabhängig vom Netzwerk.
+* Task-Watchdog überwacht Steuerung und Netzwerk; nach einem Hänger startet der ESP neu,
+  ohne den Modus weiterzuschalten. Die Lok steht danach.
+* Captive Portal für Android, iOS, Windows, macOS und Linux: DNS-Umleitung, HTTP-Redirects und
+  DHCP-Option 114 mit Captive-Portal-API (RFC 8908/8910).
 
 ## Wichtige Einstellungen (`SnackTrain.ino`)
 
@@ -55,3 +87,5 @@ Mit dem WLAN `SnackTrain` verbinden, das Captive Portal öffnet sich automatisch
 | `SERVO_OFF_WHEN_STOPPED` | bei 0 % kein Puls → kein Kriechen |
 | `WIFI_TX_POWER` | Sendeleistung (reduziert für die bessere Stabilität vieler C3 Super Minis) |
 | `DEFAULT_MAX_SPEED`, `DEFAULT_SPRING_BACK` | Voreinstellungen der Webseite |
+| `WS_TIMEOUT_MS` | Totmann-Timeout bei aktivem „Hebel springt auf 0 zurück“ |
+| `DEBUG_STATS` | Diagnose über die serielle Schnittstelle (beliebiges Zeichen senden) |

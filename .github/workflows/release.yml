@@ -1,0 +1,102 @@
+name: Build & Release
+
+# Tag "vX.Y.Z" pushen  -> Firmware bauen, GitHub-Release erstellen, Browser-Installer aktualisieren
+# Manuell starten      -> Firmware bauen und Browser-Installer aktualisieren (ohne Release)
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  ESP32_CORE: "3.3.11"   # auf echter Hardware getestete Core-Version
+  FQBN: "esp32:esp32:esp32c3:CDCOnBoot=cdc"
+  CORE_INDEX: "https://espressif.github.io/arduino-esp32/package_esp32_index.json"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: ESP32-Boardpaket installieren
+        run: |
+          arduino-cli core update-index --additional-urls "$CORE_INDEX"
+          arduino-cli core install "esp32:esp32@${ESP32_CORE}" --additional-urls "$CORE_INDEX"
+
+      - name: Version ermitteln
+        id: ver
+        run: |
+          FW=$(grep -oP '#define FW_VERSION "\K[^"]+' SnackTrain/SnackTrain.ino)
+          echo "fw=$FW" >> "$GITHUB_OUTPUT"
+          if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "v$FW" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} passt nicht zu FW_VERSION $FW in SnackTrain.ino"
+            exit 1
+          fi
+
+      - name: Firmware kompilieren
+        run: arduino-cli compile -b "$FQBN" --warnings all --output-dir build SnackTrain
+
+      - name: Installer-Seite zusammenstellen
+        run: |
+          FW="${{ steps.ver.outputs.fw }}"
+          BIN="SnackTrain-v${FW}-ESP32C3.bin"
+          mkdir -p site
+          cp build/SnackTrain.ino.merged.bin "site/${BIN}"
+          cp flasher/index.html flasher/loco.jpg site/
+          cp docs/SnackTrain-Anleitung.pdf site/
+          cat > site/manifest.json <<EOF
+          {
+            "name": "SnackTrain",
+            "version": "${FW}",
+            "new_install_prompt_erase": true,
+            "new_install_improv_wait_time": 0,
+            "builds": [
+              { "chipFamily": "ESP32-C3", "parts": [ { "path": "${BIN}", "offset": 0 } ] }
+            ]
+          }
+          EOF
+          ls -la site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: GitHub-Release erstellen
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: SnackTrain ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            site/SnackTrain-v*.bin
+            docs/SnackTrain-Anleitung.pdf
+          body: |
+            ## Installation
+            **Im Browser (empfohlen):** https://flo199213.github.io/SnackTrain/ mit Chrome oder Edge öffnen und auf „Firmware installieren“ klicken.
+
+            **Manuell:** `SnackTrain-v${{ steps.ver.outputs.fw }}-ESP32C3.bin` ist ein komplettes Abbild
+            (Bootloader, Partitionen, Firmware) und wird an Adresse `0x0` geschrieben, z. B.
+            `esptool --chip esp32c3 write-flash 0x0 SnackTrain-v${{ steps.ver.outputs.fw }}-ESP32C3.bin`
+
+            Gebaut mit ESP32-Arduino-Core ${{ env.ESP32_CORE }}.
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
