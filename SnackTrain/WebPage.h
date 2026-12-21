@@ -13,9 +13,11 @@ static const char INDEX_HTML[] PROGMEM = R"rawliteral(<!DOCTYPE html>
 <meta name="theme-color" content="#0c1022">
 <title>SnackTrain</title>
 <style>
-html,body{margin:0;height:100%;overflow:hidden;background:radial-gradient(circle at 50% 30%,#24325e,#0c1022 72%);color:#f6ecd4;
+html,body{margin:0;height:100%;background:radial-gradient(circle at 50% 30%,#24325e,#0c1022 72%);color:#f6ecd4;
 font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none;
 -webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;overscroll-behavior:none}
+html{overflow-y:scroll;scrollbar-width:none}html::-webkit-scrollbar{display:none}
+body{height:calc(100% + 8px)}
 #w{position:fixed;inset:0;box-sizing:border-box;padding:max(2.5vmin,env(safe-area-inset-top)) max(2.5vmin,env(safe-area-inset-right)) max(2.5vmin,env(safe-area-inset-bottom)) max(2.5vmin,env(safe-area-inset-left))}
 #s{display:block;width:100%;height:100%;cursor:grab}
 #s:active{cursor:grabbing}
@@ -139,15 +141,22 @@ D.addEventListener('pointerdown',e=>{if(e.target==D)$('ok').onclick()});
 // WebSocket
 function conn(){
 ws=new WebSocket('ws://'+(location.hostname||'192.168.4.1')+':81/');
-ws.onopen=()=>{L.classList.add('on');stop()};
+ws.onopen=()=>L.classList.add('on');
 ws.onclose=()=>{L.classList.remove('on');setTimeout(conn,1000)};
 ws.onerror=()=>ws.close();
-ws.onmessage=e=>{const m=String(e.data);if(m[0]=='c'){const a=m.slice(2).split(',');cfg.v=+a[0]||60;cfg.s=+a[1];sync();draw()}};
+ws.onmessage=e=>{const m=String(e.data);if(m[0]=='c'){const a=m.slice(2).split(',');cfg.v=+a[0]||60;cfg.s=+a[1];
+if(a.length>2&&!drag){cancelAnimationFrame(anim);pos=+a[2]||0}sync();draw()}};
 }
 setInterval(()=>{if(ws&&ws.readyState==1)ws.send('t:'+Math.round(pos))},100);
-document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+// Display aus / Tab im Hintergrund: mit Rueckfederung anhalten, sonst weiterfahren
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&cfg.s)stop()});
+// Pull-to-Refresh verhindern: Chrome -> touchmove blockieren; Androids Captive-Portal-App
+// (SwipeRefreshLayout) -> Seite immer 1px nach unten gescrollt halten, dann loest es nicht aus
+const pin=()=>{if(window.scrollY<1)window.scrollTo(0,1)};
+window.addEventListener('scroll',pin);window.addEventListener('resize',pin);setTimeout(pin,50);
+document.addEventListener('touchmove',e=>{if(e.target.tagName!='INPUT')e.preventDefault()},{passive:false});
 document.addEventListener('contextmenu',e=>e.preventDefault());
-draw();conn();
+pin();draw();conn();
 })();
 </script>
 </body></html>)rawliteral";

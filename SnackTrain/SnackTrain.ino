@@ -55,7 +55,10 @@
 #define WIFI_CHANNEL 6
 #define WIFI_TX_POWER WIFI_POWER_8_5dBm  // Viele C3 Super Minis verbinden mit reduzierter Sendeleistung zuverlaessiger
 #define WS_PORT 81
-#define WS_TIMEOUT_MS 250  // Client sendet alle 100 ms; bleibt ein Update laenger aus -> Lok haelt an
+#define WS_TIMEOUT_MS 500  // Client sendet alle 100 ms; bleibt ein Update laenger aus -> Lok haelt an.
+                           // Gilt nur, wenn "Hebel springt auf 0 zurueck" aktiv ist. Sonst faehrt die Lok
+                           // mit dem letzten Wert weiter (auch bei ausgeschaltetem Handy-Display).
+#define DEBUG_STATS 1      // 1 = Diagnose: beliebiges Zeichen auf der seriellen Schnittstelle sendet Statistik
 
 // --- Voreinstellungen Webseite (werden im Flash gespeichert, sobald geaendert) ---
 #define DEFAULT_MAX_SPEED 60  // % maximale Geschwindigkeit mit dem Hebel
@@ -87,6 +90,13 @@ static int leverValue = 0;          // vom Client: -100..100 (Hebelstellung)
 static uint32_t lastUpdateMs = 0;   // letzter Wert vom Client
 static uint8_t maxSpeed = DEFAULT_MAX_SPEED;
 static bool springBack = DEFAULT_SPRING_BACK;
+
+#if DEBUG_STATS
+static uint32_t statMaxGapMs = 0;    // groesster Abstand zwischen zwei Hebel-Updates
+static uint32_t statMaxLoopMs = 0;   // laengster Durchlauf von loop()
+static uint32_t statTimeouts = 0;    // wie oft der Timeout die Lok angehalten hat
+static uint32_t statUpdates = 0;
+#endif
 
 // ---------------------------------------------------------------------
 // LEDs
@@ -215,12 +225,13 @@ void handleRoot() {
 
 void sendConfig() {
   char msg[24];
-  snprintf(msg, sizeof(msg), "c:%u,%u", maxSpeed, springBack ? 1 : 0);
+  snprintf(msg, sizeof(msg), "c:%u,%u,%d", maxSpeed, springBack ? 1 : 0, leverValue);
   wsServer.sendText(msg);
 }
 
 void onWsConnection(bool connected) {
-  leverValue = 0;
+  // Ohne Rueckfeder-Modus behaelt die Lok ihren Wert (Display aus, Verbindung weg)
+  if (springBack) leverValue = 0;
   lastUpdateMs = millis();
   if (connected) sendConfig();
 }
@@ -228,12 +239,17 @@ void onWsConnection(bool connected) {
 // Protokoll (Text):
 //   Client -> ESP:  "t:<-100..100>"         Hebelstellung (alle 100 ms)
 //                   "s:<maxSpeed>,<0|1>"     Einstellungen speichern
-//   ESP -> Client:  "c:<maxSpeed>,<0|1>"     aktuelle Einstellungen
+//   ESP -> Client:  "c:<maxSpeed>,<0|1>,<hebel>"  Einstellungen + aktuelle Hebelstellung
 void onWsMessage(const char *msg, size_t len) {
   if (len < 3 || msg[1] != ':') return;
   if (msg[0] == 't') {
+    uint32_t now = millis();
+#if DEBUG_STATS
+    if (now - lastUpdateMs > statMaxGapMs) statMaxGapMs = now - lastUpdateMs;
+    statUpdates++;
+#endif
     leverValue = constrain(atoi(msg + 2), -100, 100);
-    lastUpdateMs = millis();
+    lastUpdateMs = now;
   } else if (msg[0] == 's') {
     int v = 0, s = 0;
     if (sscanf(msg + 2, "%d,%d", &v, &s) == 2) {
@@ -275,9 +291,16 @@ void loopWifiMode(uint32_t now) {
   wsServer.loop();
 
   bool stationConnected = WiFi.softAPgetStationNum() > 0;
-  int speed = 0;
-  if (stationConnected && wsServer.connected() && (now - lastUpdateMs) <= WS_TIMEOUT_MS) {
-    speed = leverValue * maxSpeed / 100;
+  int speed = leverValue * maxSpeed / 100;
+  if (springBack) {
+    // Totmann-Funktion: nur solange der Client regelmaessig sendet
+    bool alive = stationConnected && wsServer.connected() && (now - lastUpdateMs) <= WS_TIMEOUT_MS;
+#if DEBUG_STATS
+    static bool wasAlive = false;
+    if (wasAlive && !alive && speed != 0) statTimeouts++;
+    wasAlive = alive;
+#endif
+    if (!alive) speed = 0;
   }
   servoSetSpeed(speed);
 
@@ -298,7 +321,23 @@ void loopWifiMode(uint32_t now) {
 
 // ---------------------------------------------------------------------
 
+#if DEBUG_STATS
+void debugStats(uint32_t loopMs) {
+  if (loopMs > statMaxLoopMs) statMaxLoopMs = loopMs;
+  if (Serial.available() <= 0) return;
+  while (Serial.available() > 0) Serial.read();
+  Serial.printf("STATS mode=%u updates=%lu maxGap=%lums timeouts=%lu maxLoop=%lums lever=%d vmax=%u spring=%u stations=%u ws=%u\n",
+                mode, (unsigned long)statUpdates, (unsigned long)statMaxGapMs, (unsigned long)statTimeouts,
+                (unsigned long)statMaxLoopMs, leverValue, maxSpeed, springBack, WiFi.softAPgetStationNum(),
+                wsServer.connected());
+  statMaxGapMs = statMaxLoopMs = statTimeouts = statUpdates = 0;
+}
+#endif
+
 void setup() {
+#if DEBUG_STATS
+  Serial.begin(115200);
+#endif
   // LEDs zuerst belegen (analogWrite), danach Servo-Kanal
   analogWrite(PIN_LED_FWD, 0);
   analogWrite(PIN_LED_REV, 0);
@@ -329,5 +368,8 @@ void loop() {
       showDriveLights(false, now);
       break;
   }
+#if DEBUG_STATS
+  debugStats(millis() - now);
+#endif
   delay(2);
 }
