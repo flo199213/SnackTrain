@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SnackTrain – Bedienungsanleitung</title>
+<meta name="theme-color" content="#0c1022">
+<link rel="stylesheet" href="fonts/local.css">
+<link rel="stylesheet" href="site.css">
+<style>
+*{box-sizing:border-box}
+:root{--red:#d62839;--ink:#1d2433;--navy:#1b2238;--brass:#e9b949;--muted:#5d6478;--paper:#fffdf9;--soft:#f4f1ea;--line:#e7e2d8}
+html,body{margin:0}
+body{background:var(--paper);color:var(--ink);font:16px/1.55 'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;padding:72px 16px 40px}
+h1,h2,h3{font-family:'Fredoka',system-ui,sans-serif;font-weight:600}
+main{max-width:980px;margin:0 auto}
+p{margin:0}
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between}
+.ttl{padding-bottom:10px;margin-right:16px}
+.pill{display:inline-block;font:600 12px/1 'Fredoka',sans-serif;letter-spacing:1.6px;text-transform:uppercase;background:var(--navy);color:var(--brass);padding:7px 12px;border-radius:99px}
+h1{margin:8px 0 0;font-size:clamp(40px,8vw,64px);line-height:.95;font-weight:700}
+h1 span{color:var(--red)}
+.tag{margin-top:8px;font-size:18px;color:var(--muted);font-weight:600}
+header img{mix-blend-mode:multiply;width:min(440px,100%);height:auto;margin-bottom:-4px}
+.livery{height:10px;background:var(--red);border-radius:6px;margin:4px 0 0;position:relative}
+.livery:after{content:"";position:absolute;left:0;right:0;top:14px;height:4px;background:var(--ink);border-radius:2px}
+section{margin-top:44px}
+h2{font-size:24px;margin:0 0 10px;display:flex;align-items:center;flex-wrap:wrap}
+h2 .n{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:var(--red);color:#fff;font-size:18px;margin-right:10px;flex:none}
+h3{font-size:18px;margin:0 0 4px}
+.lead{color:var(--muted);margin:-2px 0 16px}
+.cycle{margin-left:auto;font:600 14px 'Fredoka',sans-serif;color:var(--muted);background:var(--soft);border-radius:99px;padding:5px 12px}
+.grid{display:grid;gap:16px}
+.g3{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+.g2{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.card{background:#fff;border:2px solid var(--line);border-radius:18px;padding:16px 18px;box-shadow:0 3px 0 var(--line)}
+.mode .top{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.badge{font:700 22px 'Fredoka',sans-serif;width:42px;height:42px;border-radius:13px;display:flex;align-items:center;justify-content:center;color:#fff}
+.m1 .badge{background:var(--navy);color:var(--brass)}.m2 .badge{background:#2f9e5b}.m3 .badge{background:#e07a1f}
+.dots{display:flex}.dots i{width:12px;height:12px;border-radius:50%;background:var(--brass);box-shadow:0 0 0 3px #f8e7b4;margin-left:8px}
+.mode p{color:var(--muted)}
+.phones{display:flex;justify-content:center;flex-wrap:wrap}
+.phone{position:relative;width:min(210px,44vw);margin:0 10px 16px}
+.phone .scr{border:8px solid #11141d;border-radius:28px;overflow:hidden;background:#0c1022;box-shadow:0 8px 18px rgba(0,0,0,.2)}
+.phone img{display:block;width:100%;height:auto}
+.phone figcaption{text-align:center;font:600 15px 'Fredoka',sans-serif;color:var(--muted);margin-top:8px}
+.co{position:absolute;width:26px;height:26px;border-radius:50%;background:var(--red);color:#fff;font:700 14px 'Fredoka',sans-serif;
+display:flex;align-items:center;justify-content:center;border:2px solid #fff;box-shadow:0 2px 5px rgba(0,0,0,.35);transform:translate(-50%,-50%)}
+.co.g{background:#2f9e5b}
+.steps{list-style:none;margin:0 0 14px;padding:0;counter-reset:s}
+.steps li{counter-increment:s;position:relative;padding-left:44px;margin-bottom:12px}
+.steps li:before{content:counter(s);position:absolute;left:0;top:-1px;width:30px;height:30px;border-radius:50%;background:var(--brass);color:var(--ink);
+font:700 16px 'Fredoka',sans-serif;display:flex;align-items:center;justify-content:center}
+.tip{background:var(--soft);border-left:6px solid var(--brass);border-radius:0 14px 14px 0;padding:10px 14px}
+.legend{list-style:none;margin:0;padding:0}
+.legend li{display:flex;margin-bottom:9px;align-items:flex-start}
+.legend .co{position:static;transform:none;flex:none;margin:1px 10px 0 0;border:none;box-shadow:none;width:24px;height:24px;font-size:13px}
+.onoff{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:10px}
+.onoff div{border-radius:14px;padding:12px 14px}
+.on{background:#e8f6ee;border:2px solid #9fd8b4}.off{background:#fdf0e3;border:2px solid #f3c18f}
+.onoff b{font:600 17px 'Fredoka',sans-serif;display:block;margin-bottom:2px}
+.leds{width:100%;border-collapse:collapse}
+.leds td{padding:9px 0;vertical-align:middle;border-bottom:2px dashed var(--line)}
+.leds tr:last-child td{border-bottom:none}
+.leds td:first-child{width:110px;padding-right:12px}
+.leds svg{width:96px;height:24px;display:block}
+.leds b{font-family:'Fredoka',sans-serif;font-weight:600}
+.leds small{color:var(--muted);display:block;font-size:14px}
+.good ul{margin:0;padding:0;list-style:none}
+.good li{position:relative;padding-left:20px;margin-bottom:8px}
+.good li:before{content:"";position:absolute;left:0;top:9px;width:9px;height:9px;border-radius:50%;background:var(--red)}
+.qr{background:var(--navy);color:#f6ecd4;border:none;box-shadow:none;text-align:center;display:flex;flex-direction:column;align-items:center}
+.qr h3{color:var(--brass)}
+.qr .code{background:#fff;padding:10px;border-radius:14px;width:170px;height:170px;margin:6px 0 10px}
+.qr .code img{width:100%;height:100%;display:block}
+.qr .ssid{font:600 18px 'Fredoka',sans-serif;color:#fff}
+.dl{display:flex;flex-wrap:wrap;justify-content:center;margin-top:40px}
+.btn{display:inline-flex;align-items:center;margin:6px;border-radius:16px;padding:13px 22px;font:600 17px 'Fredoka',sans-serif;text-decoration:none;color:#fff;background:var(--red);box-shadow:0 5px 0 #9b1c27}
+.btn.alt{background:var(--navy);color:var(--brass);box-shadow:0 5px 0 #0a0d18}
+footer{margin-top:36px;display:flex;justify-content:space-between;color:var(--muted);font-size:14px;border-top:2px solid var(--line);padding-top:14px}
+footer b{font-family:'Fredoka',sans-serif;font-weight:600;color:var(--ink)}
+</style>
+</head>
+<body>
+<nav class="topnav"><a href="./" title="Programmieren"><i>⚡</i>Programmieren</a><a class="on" href="anleitung.html" title="Anleitung"><i>📖</i>Anleitung</a><a href="fuehrerschein.html" title="Führerschein"><i>🎓</i>Führerschein</a></nav>
+<main>
+<header>
+  <div class="ttl">
+    <span class="pill">Bedienungsanleitung</span>
+    <h1>Snack<span>Train</span></h1>
+    <p class="tag">Die WLAN-Lok fürs Handy – ganz ohne App.</p>
+  </div>
+  <img src="anleitung/lok_seite.jpg" alt="Die SnackTrain-Lok von der Seite" width="828" height="192">
+</header>
+<div class="livery"></div>
+
+<section>
+  <h2><span class="n">1</span>Drei Modi: einschalten, losfahren<span class="cycle">1 → 2 → 3 → 1 …</span></h2>
+  <p class="lead">Bei jedem Einschalten wechselt die Lok in den nächsten Modus. Beim Start pulsieren beide Lichter so oft, wie die Nummer des Modus angibt.</p>
+  <div class="grid g3">
+    <div class="card mode m1"><div class="top"><span class="badge">1</span><span class="dots"><i></i></span></div>
+      <h3>WLAN-Steuerung</h3><p>Steuern per Handy: Gashebel hoch heißt vorwärts, runter heißt rückwärts.</p></div>
+    <div class="card mode m2"><div class="top"><span class="badge">2</span><span class="dots"><i></i><i></i></span></div>
+      <h3>Automatik vorwärts</h3><p>Die Lok fährt sofort im Automatik-Tempo vorwärts. Dafür brauchst du kein Handy.</p></div>
+    <div class="card mode m3"><div class="top"><span class="badge">3</span><span class="dots"><i></i><i></i><i></i></span></div>
+      <h3>Automatik rückwärts</h3><p>Wie Modus 2, nur rückwärts. Danach geht es wieder mit Modus 1 los.</p></div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">2</span>Los geht’s in drei Schritten</h2>
+  <div class="grid g2">
+    <div>
+      <ol class="steps">
+        <li><b>Lok einschalten:</b> Die Lichter pulsieren einmal (Modus 1) und blitzen dann kurz auf. Die Lok wartet auf dein Handy.</li>
+        <li><b>Mit dem WLAN „SnackTrain“ verbinden.</b> Ohne Passwort, am schnellsten mit dem QR-Code.</li>
+        <li><b>Die Steuerseite öffnet sich von selbst.</b> Falls nicht, öffne den Browser und gib <b>192.168.4.1</b> ein.</li>
+      </ol>
+      <div class="tip"><b>iPhone:</b> Erscheint „Abbrechen“, tippe darauf und wähle <b>„Ohne Internet verwenden“</b>.<br>
+        <b>Android:</b> Bei „Keine Internetverbindung“ wähle <b>„Verbunden bleiben“</b>.</div>
+    </div>
+    <div class="card qr">
+      <h3>Scannen &amp; los!</h3>
+      <div class="code"><img src="anleitung/qr_wlan.svg" alt="QR-Code für das WLAN SnackTrain"></div>
+      <p>Kamera aufs Muster richten, um dich mit dem WLAN zu verbinden:<br><span class="ssid">SnackTrain</span></p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2><span class="n">3</span>Steuern &amp; einstellen</h2>
+  <div class="grid g2">
+    <div class="phones">
+      <figure class="phone" style="margin-top:0">
+        <div class="scr"><img src="anleitung/app_fahrt.png" alt="Fahrseite mit Gashebel"></div>
+        <span class="co" style="left:9%;top:9.6%">1</span><span class="co" style="left:96%;top:9.6%">2</span>
+        <span class="co" style="left:97%;top:31.5%">3</span><span class="co" style="left:20%;top:88.5%">4</span>
+        <figcaption>Gashebel</figcaption>
+      </figure>
+      <figure class="phone" style="margin-top:0">
+        <div class="scr"><img src="anleitung/app_settings.png" alt="Einstellungen"></div>
+        <span class="co" style="left:4%;top:25.6%">5</span><span class="co" style="left:4%;top:33.8%">6</span>
+        <span class="co g" style="left:4%;top:58.3%">7</span>
+        <figcaption>Einstellungen</figcaption>
+      </figure>
+    </div>
+    <div>
+      <ul class="legend">
+        <li><span class="co">1</span><span><b>Verbindungslampe:</b> Grün heißt verbunden, rot blinkend heißt keine Verbindung.</span></li>
+        <li><span class="co">2</span><span><b>Zahnrad:</b> öffnet die Einstellungen.</span></li>
+        <li><span class="co">3</span><span><b>Gashebel:</b> Nach oben fährst du vorwärts, nach unten rückwärts. Bei 0 rastet er spürbar ein, dann hält die Lok.</span></li>
+        <li><span class="co">4</span><span><b>Anzeige:</b> zeigt die aktuelle Geschwindigkeit und Richtung.</span></li>
+        <li><span class="co">5</span><span><b>Max. Geschwindigkeit:</b> Der volle Hebelweg entspricht diesem Wert. Ideal für kleine Lokführer.</span></li>
+        <li><span class="co">6</span><span><b>Hebel springt auf 0 zurück:</b> AN oder AUS, siehe unten.</span></li>
+        <li><span class="co g">7</span><span><b>Automatik-Tempo (nur Modus 2 &amp; 3):</b> gilt <b>nicht</b> für die Handy-Steuerung, wird aber nur hier eingestellt.</span></li>
+      </ul>
+    </div>
+  </div>
+  <h3 style="margin-top:14px">Hebel springt auf 0 zurück</h3>
+  <div class="onoff">
+    <div class="on"><b>AN = Sicherheitsmodus</b>Lässt du den Hebel los, hält die Lok an. Sie hält auch an, wenn die Verbindung abbricht oder das Display ausgeht.</div>
+    <div class="off"><b>AUS = Tempomat</b>Der Hebel bleibt, wo du ihn loslässt. Die Lok fährt weiter, auch bei ausgeschaltetem Display.</div>
+  </div>
+</section>
+
+<section>
+  <div class="grid g2">
+    <div class="card">
+      <h3>Was die Lichter bedeuten</h3>
+      <table class="leds">
+        <tr><td><svg viewBox="0 0 80 20"><path d="M2 18 C8 18 8 3 14 3 S20 18 26 18 M30 18 C36 18 36 3 42 3 S48 18 54 18" fill="none" stroke="#e9b949" stroke-width="2.4" stroke-linecap="round"/><path d="M58 18H78" stroke="#c9c3b6" stroke-width="2" stroke-linecap="round"/></svg></td>
+          <td><b>Pulsieren beim Start</b><small>1×, 2× oder 3×: zeigt den gewählten Modus</small></td></tr>
+        <tr><td><svg viewBox="0 0 80 20"><path d="M2 18H14V3H17V18H40V3H43V18H66V3H69V18H78" fill="none" stroke="#e9b949" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round"/></svg></td>
+          <td><b>Kurzes Blitzen</b><small>Modus 1: Die Lok wartet auf ein Handy</small></td></tr>
+        <tr><td><svg viewBox="0 0 80 20"><path d="M2 18 C8 18 9 4 15 4 S22 18 28 18 H42 C48 18 49 4 55 4 S62 18 68 18 H78" fill="none" stroke="#e9b949" stroke-width="2.4" stroke-linecap="round"/></svg></td>
+          <td><b>Beide atmen langsam</b><small>Handy verbunden, die Lok steht</small></td></tr>
+        <tr><td><svg viewBox="0 0 80 20"><path d="M2 4H78" stroke="#d62839" stroke-width="2.6" stroke-linecap="round"/><path d="M2 18 C7 18 8 11 13 11 S19 18 24 18 H34 C39 18 40 11 45 11 S51 18 56 18 H66 C70 18 71 12 75 12" fill="none" stroke="#e9b949" stroke-width="2" stroke-linecap="round"/></svg></td>
+          <td><b>Vorne hell, hinten atmet</b><small>Fahrt: Das helle Licht zeigt die Fahrtrichtung</small></td></tr>
+      </table>
+    </div>
+    <div class="card good">
+      <h3>Gut zu wissen</h3>
+      <ul>
+        <li>Es kann immer nur <b>ein Handy</b> gleichzeitig steuern.</li>
+        <li>Klappt mit <b>Android, iPhone, Windows, Mac und Linux</b>, ganz ohne App.</li>
+        <li><b>Modus wechseln:</b> ausschalten, kurz warten und wieder einschalten.</li>
+        <li>Deine <b>Einstellungen</b> bleiben in der Lok gespeichert.</li>
+        <li>Bleib für die beste Verbindung in der Nähe der Lok.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<div class="dl">
+  <a class="btn" href="SnackTrain-Anleitung.pdf">📄 Anleitung als PDF (A4)</a>
+  <a class="btn alt" href="fuehrerschein.html">🎓 Jetzt den Führerschein machen</a>
+</div>
+<footer><span><b>SnackTrain</b> · Bedienungsanleitung</span><span><b>Gute Fahrt!</b></span></footer>
+</main>
+</body>
+</html>

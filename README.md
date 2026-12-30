@@ -13,7 +13,23 @@ Arduino IDE 2, nur Bibliotheken aus dem ESP32-Boardpaket, keine zusätzlichen Bi
 
 Die LEDs werden ausschließlich per `analogWrite` angesteuert und nie über `LED_PWM_MAX` (Standard 180) hinaus.
 
-📄 **[Bedienungsanleitung (PDF)](docs/SnackTrain-Anleitung.pdf)**
+📄 **[Bedienungsanleitung (PDF)](docs/SnackTrain-Anleitung.pdf)** · 📖 [als Webseite](https://flo199213.github.io/SnackTrain/anleitung.html)
+· 🎓 [Lokführerschein-Spiel](https://flo199213.github.io/SnackTrain/fuehrerschein.html)
+
+## Webseite (GitHub Pages)
+
+Oben in der Mitte lässt sich zwischen drei Bereichen wechseln:
+
+* **Programmieren** (`site/index.html`): Firmware per Browser auf den ESP32-C3 installieren.
+* **Anleitung** (`site/anleitung.html`): die Bedienungsanleitung als Webseite, das PDF zum Herunterladen.
+* **Führerschein** (`site/fuehrerschein.html`, `site/fuehrerschein.js`): Browserspiel mit zufällig gedecktem
+  Tisch (Raclette mit herzhaften Zutaten oder Spielzeug mit Süßem) und zufälliger Holzschienen-Strecke.
+  *Freie Fahrt* oder *Führerschein* mit 5 Aufgaben (Zutaten gezielt von A nach B fahren, rückwärts rangieren,
+  randvolle Soße ohne Kleckern). Am Ende gibt es den Spaß-Führerschein als PDF, das komplett im Browser
+  entsteht. Keine externen Bibliotheken.
+
+`tools/build-site.sh <ordner>` stellt die Seite lokal zusammen (ohne Firmware-Abbild), z. B. zum Testen mit
+`python3 -m http.server`.
 
 ## Firmware installieren – im Browser
 
@@ -66,7 +82,8 @@ Mit dem WLAN `SnackTrain` verbinden, das Captive Portal öffnet sich automatisch
 
 Die GitHub Action (`.github/workflows/release.yml`) erkennt die neue Version, baut die Firmware mit dem
 getesteten Core, erstellt das Release `v1.0.1` mit `.bin` und Anleitung und aktualisiert den
-Browser-Installer auf GitHub Pages. Pushes ohne neue Version lösen kein Release aus.
+Browser-Installer auf GitHub Pages. Jeder andere Push auf `main` veröffentlicht nur die Webseite neu
+(mit dem Firmware-Abbild des bestehenden Releases), ein Release entsteht dabei nicht.
 
 Einmalig nötig: *Settings → Pages → Build and deployment → Source: **GitHub Actions***.
 

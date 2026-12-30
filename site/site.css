@@ -1,0 +1,12 @@
+/* Gemeinsame Navigation aller SnackTrain-Seiten */
+.topnav{position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:60;display:flex;padding:4px;
+background:rgba(12,16,34,.9);border:2px solid #e9b949;border-radius:999px;box-shadow:0 6px 18px rgba(0,0,0,.35);
+font:600 14px/1 'Fredoka',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;white-space:nowrap;
+-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);-webkit-tap-highlight-color:transparent}
+.topnav a{color:#f6ecd4;text-decoration:none;padding:8px 14px;border-radius:999px;display:flex;align-items:center;transition:background .15s}
+.topnav a+a{margin-left:2px}
+.topnav a i{font-style:normal;margin-right:6px}
+.topnav a:hover{background:rgba(233,185,73,.18)}
+.topnav a.on{background:#e9b949;color:#1b2238}
+@media (max-width:440px){.topnav{font-size:12.5px}.topnav a{padding:7px 9px}.topnav a i{margin-right:4px}}
+@media (max-width:360px){.topnav{font-size:11.5px}.topnav a{padding:7px 7px}.topnav a i{display:none}}

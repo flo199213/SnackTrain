@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>SnackTrain – Lokführerschein</title>
+<meta name="theme-color" content="#0c1022">
+<link rel="stylesheet" href="fonts/local.css">
+<link rel="stylesheet" href="site.css">
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;overflow:hidden;background:#2a1d12;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;
+-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1d2433}
+body .topnav.mini{font-size:0;padding:3px}body .topnav.mini a{padding:7px 12px}body .topnav.mini a i{font-size:18px;margin:0;display:inline}
+#cv{position:fixed;left:0;top:0;display:block;touch-action:none}
+#lever{position:fixed;touch-action:none;z-index:10;filter:drop-shadow(0 6px 14px rgba(0,0,0,.45))}
+#lever svg{width:100%;height:100%;display:block;cursor:grab}
+#lever svg text{fill:#f6ecd4;font-family:'Fredoka',system-ui,sans-serif;font-weight:600}
+#lever .ld{font-size:11px;letter-spacing:1px;fill:#9aa3bd}
+#lever .ls{font-size:10px;fill:#f6ecd4}
+#lever #lnum{font-size:17px}
+#lever svg.f #lnum{fill:#4ade80}#lever svg.r #lnum{fill:#fb923c}
+#card{position:fixed;z-index:10;background:rgba(255,253,247,.96);border:2px solid #e9b949;border-radius:16px;padding:10px 12px 11px;
+box-shadow:0 8px 22px rgba(0,0,0,.35);font-size:13.5px;line-height:1.38;overflow:auto}
+#card[hidden]{display:none}
+#card .ch{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+#card .pill{font:600 12px/1 'Fredoka',sans-serif;letter-spacing:.6px;background:#1b2238;color:#e9b949;padding:6px 10px;border-radius:99px;white-space:nowrap}
+#card .dots{display:flex;gap:4px}#card .dots i{width:8px;height:8px;border-radius:50%;background:#e3ded3}#card .dots i.d{background:#2f9e5b}#card .dots i.c{background:#e9b949;box-shadow:0 0 0 2px #f8e7b4}
+#card .ib{margin-left:auto;border:0;background:#f1ece2;color:#1d2433;width:32px;height:32px;border-radius:10px;font-size:16px;cursor:pointer;flex:none}
+#card h3{margin:2px 0 3px;font:600 17px/1.2 'Fredoka',sans-serif}
+#card .ct{margin:0 0 6px;color:#454c5e}
+#card .cl{list-style:none;margin:0 0 6px;padding:0}#card .cl li{margin:2px 0}#card .cl li.ok{color:#2f9e5b}
+#card .cs{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:#5d6478}
+#card .cb{margin-top:8px}
+#card .sb{border:0;border-radius:11px;background:#1b2238;color:#f6ecd4;font:600 14px 'Fredoka',sans-serif;padding:8px 12px;cursor:pointer}
+#card .warn{display:none;margin-top:6px;background:#fff1e6;border:2px solid #fb923c;color:#9a3d06;border-radius:10px;padding:4px 8px;font-weight:800;font-size:12.5px;animation:bl .5s infinite alternate}
+#card .warn.on{display:block}
+@keyframes bl{to{background:#ffd9bd}}
+#card.narrow .dots{display:none}
+#card.compact{font-size:12px;padding:8px 10px}#card.compact .ct{display:none}#card.compact h3{font-size:15px}
+#toast{position:fixed;left:50%;top:64px;transform:translate(-50%,-14px);opacity:0;transition:.25s;z-index:30;pointer-events:none;
+background:#1b2238;color:#f6ecd4;border:2px solid #e9b949;border-radius:14px;padding:8px 16px;font:600 15px 'Fredoka',sans-serif;box-shadow:0 8px 20px rgba(0,0,0,.4);max-width:92vw;text-align:center}
+#toast.on{opacity:1;transform:translate(-50%,0)}
+.ov{position:fixed;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;padding:64px 14px 14px;background:rgba(12,16,34,.45);overflow:auto}
+.ov[hidden]{display:none}
+.box{background:#fffdf7;border:3px solid #e9b949;border-radius:24px;max-width:560px;width:100%;padding:22px 22px 18px;box-shadow:0 20px 50px rgba(0,0,0,.5);text-align:center;margin:auto}
+.box h1{margin:0;font:700 34px/1.05 'Fredoka',sans-serif}.box h1 span{color:#d62839}
+.box .sub{margin:6px 0 16px;color:#5d6478}
+.chips{display:flex;justify-content:center;flex-wrap:wrap;margin:0 0 14px}
+.chips button{border:2px solid #e7e2d8;background:#fff;border-radius:99px;padding:7px 13px;margin:3px;font:600 14px 'Fredoka',sans-serif;color:#1d2433;cursor:pointer}
+.chips button.on{border-color:#1b2238;background:#1b2238;color:#e9b949}
+.big{display:flex;flex-wrap:wrap;justify-content:center;margin:0 -6px}
+.big button{flex:1 1 200px;margin:6px;border:0;border-radius:18px;padding:14px 12px;cursor:pointer;text-align:left;font-family:inherit;color:#fff;box-shadow:0 5px 0 rgba(0,0,0,.25)}
+.big button:active{transform:translateY(3px);box-shadow:0 2px 0 rgba(0,0,0,.25)}
+.big b{display:block;font:600 20px 'Fredoka',sans-serif;margin-bottom:2px}
+.big small{font-size:13px;opacity:.9}
+#mFree{background:#2f9e5b}#mLic{background:#d62839}
+.row2{display:flex;flex-wrap:wrap;justify-content:center;align-items:center;margin-top:12px;font-size:13.5px;color:#5d6478}
+.row2>*{margin:4px 10px}
+.link{border:0;background:none;color:#1b2238;font:600 14px 'Fredoka',sans-serif;text-decoration:underline;cursor:pointer}
+.help{margin-top:12px;font-size:12.5px;color:#7a8299}
+label.sw{display:flex;align-items:center;cursor:pointer}label.sw input{width:18px;height:18px;margin:0 6px 0 0;accent-color:#d62839}
+#rStars{font-size:44px;letter-spacing:4px;color:#e3ded3;line-height:1}#rStars .on{color:#e9b949}
+#rGrade{font:600 18px 'Fredoka',sans-serif;margin:2px 0 10px}
+.stats{display:flex;justify-content:center;margin:0 0 12px}.stats div{background:#fff;border:2px solid #e7e2d8;border-radius:14px;padding:6px 14px;margin:0 5px}
+.stats b{display:block;font:700 22px 'Fredoka',sans-serif}.stats small{color:#5d6478}
+#rClass{font-weight:700;margin-bottom:10px}
+#rName{width:100%;max-width:340px;font:600 17px 'Nunito',sans-serif;padding:10px 12px;border:2px solid #e7e2d8;border-radius:12px;text-align:center;-webkit-user-select:text;user-select:text}
+#rName:focus{outline:none;border-color:#e9b949}
+#rPrev{display:block;width:150px;margin:12px auto;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.25);background:#fff}
+.btns{display:flex;flex-wrap:wrap;justify-content:center}
+.btns button{margin:4px;border:0;border-radius:13px;padding:10px 14px;font:600 15px 'Fredoka',sans-serif;cursor:pointer;background:#f1ece2;color:#1d2433}
+.btns .pri{background:#d62839;color:#fff;box-shadow:0 4px 0 #9b1c27}
+</style>
+</head>
+<body>
+<nav class="topnav"><a href="./" title="Programmieren"><i>⚡</i>Programmieren</a><a href="anleitung.html" title="Anleitung"><i>📖</i>Anleitung</a><a class="on" href="fuehrerschein.html" title="Führerschein"><i>🎓</i>Führerschein</a></nav>
+<canvas id="cv"></canvas>
+<div id="card" hidden></div>
+<div id="lever"></div>
+<div id="toast"></div>
+
+<div id="menu" class="ov"><div class="box">
+<h1>Snack<span>Train</span><br>Lokführerschein</h1>
+<p class="sub">Der Tisch ist gedeckt! Steuere die Lok mit dem Fahrhebel, so wie in der echten App.</p>
+<div class="chips">
+<button data-theme="random" class="on">🎲 Zufall</button><button data-theme="raclette">🧀 Raclette-Abend</button><button data-theme="suess">🍬 Süße Spielzeug-Party</button>
+</div>
+<div class="big">
+<button id="mFree"><b>🚂 Freie Fahrt</b><small>Einfach losfahren, Zutaten laden und verteilen.</small></button>
+<button id="mLic"><b>🎓 Führerschein machen</b><small>5 Aufgaben bestehen und deinen Führerschein als PDF holen.</small></button>
+</div>
+<div class="row2"><button class="link" id="mNew">🍽️ Tisch neu decken</button><label class="sw"><input type="checkbox" id="mSpring">Hebel springt auf 0 zurück</label></div>
+<p class="help">Hebel nach oben: vorwärts · nach unten: rückwärts · Tastatur: ↑ ↓ und Leertaste für Halt</p>
+</div></div>
+
+<div id="result" class="ov" hidden><div class="box">
+<h1>Bestanden! 🎉</h1>
+<div id="rStars"></div><div id="rGrade"></div>
+<div class="stats"><div><b id="rTime">00:00</b><small>Prüfungszeit</small></div><div><b id="rSpill">0</b><small>Gekleckert</small></div></div>
+<div id="rClass"></div>
+<input id="rName" maxlength="28" placeholder="Dein Name für den Führerschein" autocomplete="off">
+<img id="rPrev" alt="Vorschau des Führerscheins">
+<div class="btns"><button class="pri" id="rPdf">📄 Führerschein als PDF</button><button id="rAgain">🔁 Neue Prüfung</button><button id="rFree">🚂 Freie Fahrt</button><button id="rMenu">☰ Menü</button></div>
+</div></div>
+
+<script src="fuehrerschein.js"></script>
+</body>
+</html>

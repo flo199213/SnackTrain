@@ -1,10 +1,9 @@
 name: Build & Release
 
-# Push auf main: Gibt es fuer FW_VERSION (SnackTrain/SnackTrain.ino) noch kein Release,
-# wird die Firmware gebaut, das Release "vX.Y.Z" erstellt und der Browser-Installer
-# auf GitHub Pages aktualisiert. Ohne neue Version passiert nichts.
-# Manuell starten (Actions -> Build & Release -> Run workflow): baut und veroeffentlicht
-# den Installer neu, das Release wird nur erstellt, falls es noch fehlt.
+# Jeder Push auf main veroeffentlicht die GitHub-Pages-Seite (Installer, Anleitung, Fuehrerschein-Spiel).
+# Gibt es fuer FW_VERSION (SnackTrain/SnackTrain.ino) noch kein Release, wird die Firmware gebaut
+# und das Release "vX.Y.Z" erstellt. Sonst nutzt die Seite das Firmware-Abbild des bestehenden Releases.
+# Manuell starten: Actions -> Build & Release -> Run workflow.
 on:
   push:
     branches: [main]
@@ -27,8 +26,6 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
-    outputs:
-      publish: ${{ steps.ver.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,40 +38,42 @@ jobs:
           echo "fw=$FW" >> "$GITHUB_OUTPUT"
           if gh release view "v$FW" >/dev/null 2>&1; then
             echo "release_exists=true" >> "$GITHUB_OUTPUT"
-            echo "Release v$FW existiert bereits."
+            echo "Release v$FW existiert bereits, die Seite nutzt dessen Firmware."
           else
             echo "release_exists=false" >> "$GITHUB_OUTPUT"
-          fi
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || ! gh release view "v$FW" >/dev/null 2>&1; then
-            echo "publish=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "Keine neue Version, nichts zu tun."
+            echo "Neue Version v$FW: Firmware wird gebaut und veroeffentlicht."
           fi
 
       - uses: arduino/setup-arduino-cli@v2
-        if: steps.ver.outputs.publish == 'true'
+        if: steps.ver.outputs.release_exists == 'false'
 
       - name: ESP32-Boardpaket installieren
-        if: steps.ver.outputs.publish == 'true'
+        if: steps.ver.outputs.release_exists == 'false'
         run: |
           arduino-cli core update-index --additional-urls "$CORE_INDEX"
           arduino-cli core install "esp32:esp32@${ESP32_CORE}" --additional-urls "$CORE_INDEX"
 
       - name: Firmware kompilieren
-        if: steps.ver.outputs.publish == 'true'
+        if: steps.ver.outputs.release_exists == 'false'
         run: arduino-cli compile -b "$FQBN" --warnings all --output-dir build SnackTrain
 
-      - name: Installer-Seite zusammenstellen
-        if: steps.ver.outputs.publish == 'true'
+      - name: Firmware des bestehenden Releases holen
+        if: steps.ver.outputs.release_exists == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FW="${{ steps.ver.outputs.fw }}"
+          mkdir -p build
+          gh release download "v$FW" -p "SnackTrain-v${FW}-ESP32C3.bin" -D build
+          mv "build/SnackTrain-v${FW}-ESP32C3.bin" build/SnackTrain.ino.merged.bin
+
+      - name: Seite zusammenstellen
         run: |
           FW="${{ steps.ver.outputs.fw }}"
           BIN="SnackTrain-v${FW}-ESP32C3.bin"
-          mkdir -p site
-          cp build/SnackTrain.ino.merged.bin "site/${BIN}"
-          cp flasher/index.html flasher/loco.jpg site/
-          cp docs/SnackTrain-Anleitung.pdf site/
-          cat > site/manifest.json <<EOF
+          tools/build-site.sh _site
+          cp build/SnackTrain.ino.merged.bin "_site/${BIN}"
+          cat > _site/manifest.json <<EOF
           {
             "name": "SnackTrain",
             "version": "${FW}",
@@ -85,10 +84,10 @@ jobs:
             ]
           }
           EOF
-          ls -la site
+          ls -laR _site
 
       - name: GitHub-Release erstellen
-        if: steps.ver.outputs.publish == 'true' && steps.ver.outputs.release_exists == 'false'
+        if: steps.ver.outputs.release_exists == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.fw }}
@@ -96,7 +95,7 @@ jobs:
           name: SnackTrain v${{ steps.ver.outputs.fw }}
           generate_release_notes: true
           files: |
-            site/SnackTrain-v*.bin
+            _site/SnackTrain-v*.bin
             docs/SnackTrain-Anleitung.pdf
           body: |
             ## Installation
@@ -109,13 +108,11 @@ jobs:
             Gebaut mit ESP32-Arduino-Core ${{ env.ESP32_CORE }}.
 
       - uses: actions/upload-pages-artifact@v3
-        if: steps.ver.outputs.publish == 'true'
         with:
-          path: site
+          path: _site
 
   deploy:
     needs: build
-    if: needs.build.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
