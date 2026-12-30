@@ -167,9 +167,14 @@ function tryWorld(key, force) {
       const gl = placeNear(p.x, p.y, 4.4, 20, 1.5);
       if (gl) objs.push({ k: 'glass', x: gl.x, y: gl.y, r: 4.4 });
     } else {
-      const gx = p.x + ow.x * 18, gy = p.y + ow.y * 18;
-      if (inTable(gx, gy, 6) && free(gx, gy, 7, 0.5)) objs.push({ k: sd.toy, x: gx, y: gy, r: 7.5, rot: Math.atan2(-ow.y, -ow.x) + Math.PI / 2 });
-      else { const g = placeNear(p.x + ow.x * 10, p.y + ow.y * 10, 7.5, 16, 1); if (g) objs.push({ k: sd.toy, x: g.x, y: g.y, r: 7.5, rot: Math.atan2(p.y - g.y, p.x - g.x) + Math.PI / 2 }); }
+      // Spielzeug-Gast hinter dem Teller, notfalls etwas seitlich davon
+      let guest = null;
+      for (const da of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2.1, -2.1]) for (const dist of [18, 16, 20]) {
+        if (guest) break;
+        const a = Math.atan2(ow.y, ow.x) + da, gx = p.x + Math.cos(a) * dist, gy = p.y + Math.sin(a) * dist;
+        if (inTable(gx, gy, 6) && free(gx, gy, 6.5, 0.5) && T.near(gx, gy).d > OVER + 7) guest = { x: gx, y: gy };
+      }
+      if (guest) objs.push({ k: sd.toy, x: guest.x, y: guest.y, r: 7, rot: Math.atan2(p.y - guest.y, p.x - guest.x) + Math.PI / 2 });
       const c = placeNear(p.x, p.y, 3.6, 20, 1.5);
       if (c) objs.push({ k: 'cup', x: c.x, y: c.y, r: 3.6, c: sd.c });
     }
@@ -606,14 +611,14 @@ function layout() {
   nav.classList.toggle('mini', mini);
   const top = mini ? 8 : 56;
   for (const rot of [0, 1]) {
-    const vw = rot ? VH : VW, vh = rot ? VW : VH;
+    const vw = DW(rot), vh = DH(rot);
     for (const dmin of [104, 318]) { const sc = Math.min((W - dmin) / vw, (H - top - 8) / vh), dock = clamp(W - vw * sc - 12, 96, 420); opts.push({ rot, d: 'r', sc, fits: dock - 96 >= 190 }); }
     { const sc = Math.min((W - 8) / vw, (H - top - 156) / vh); opts.push({ rot, d: 'b', sc, fits: W - 100 >= 190 }); }
   }
   opts.forEach(o => o.score = o.sc * (o.fits ? 1 : 0.88));
   opts.sort((a, b) => b.score - a.score);
-  const o = opts[0], vw = o.rot ? VH : VW, vh = o.rot ? VW : VH, tw = vw * o.sc, th = vh * o.sc;
-  view.sc = o.sc; view.rot = o.rot; view.W = W; view.H = H;
+  const o = opts[0], vw = DW(o.rot), vh = DH(o.rot), tw = vw * o.sc, th = vh * o.sc;
+  view.sc = o.sc; view.rot = o.rot; view.W = W; view.H = H; view.tw = tw; view.th = th;
   let cardBox, levBox;
   if (o.d === 'r') {
     const dock = clamp(W - tw - 12, 96, 420), gx = (W - tw - dock - 4) / 2;
@@ -637,7 +642,7 @@ function layout() {
     if (o.d === 'r' && !cardBox.compact) cardBox.hMax = H - cardBox.y - 8;
   } else { nav.style.left = ''; nav.style.top = ''; }
   toastEl.style.left = view.ox + 'px';
-  toastEl.style.top = (view.oy - (view.rot ? VW : VH) * view.sc / 2 + 10) + 'px';
+  toastEl.style.top = Math.max(view.oy - th / 2 + 10, mini ? 8 : 60) + 'px';
   Object.assign(lever.style, { left: levBox.x + 'px', top: levBox.y + 'px', width: levBox.w + 'px', height: levBox.h + 'px' });
   Object.assign(card.style, { left: cardBox.x + 'px', top: cardBox.y + 'px', width: cardBox.w + 'px', maxHeight: cardBox.hMax ? cardBox.hMax + 'px' : '' });
   card.classList.toggle('compact', !!cardBox.compact); card.classList.toggle('narrow', cardBox.w < 250);
@@ -646,7 +651,11 @@ function layout() {
   cv.style.width = W + 'px'; cv.style.height = H + 'px';
   staticCv.width = cv.width; staticCv.height = cv.height;
   staticDirty = true;
+  if (use3D) G3.resize();
 }
+// Größe der Tischansicht: 2D in cm, 3D in normierten Bildkoordinaten der Kamera
+function DW(rot) { return use3D ? G3.bb[rot].w : (rot ? VH : VW); }
+function DH(rot) { return use3D ? G3.bb[rot].h : (rot ? VW : VH); }
 
 function tag(g, x, y, text, col) {
   g.font = `700 ${11 * view.dpr}px Nunito, system-ui, sans-serif`;
@@ -680,7 +689,7 @@ function renderStatic() {
 // ---------------------------------------------------------------- Spielzustand
 const train = { s: 0, v: 0, bowls: [] };
 let mode = 'menu', leverVal = 0, leverLock = false, spring = localStorage.getItem('st_spring') === '1';
-let particles = [], crumbs = [], hold = null, task = null, taskIdx = 0, lic = null, deliveries = 0, now = 0;
+let armed = false, particles = [], crumbs = [], hold = null, task = null, taskIdx = 0, lic = null, deliveries = 0, now = 0;
 function resetBowls() { train.bowls = BOWLS.map(() => ({ items: [], liquid: 0, liqTarget: 0, liqColor: '', ing: null, slosh: 0, wob: 0, warn: 0, pending: 0 })); }
 
 function newWorld() {
@@ -691,6 +700,7 @@ function newWorld() {
   resetBowls(); particles = []; crumbs = []; hold = null;
   train.s = world.T.L * 0.3; train.v = 0;
   staticDirty = true;
+  if (use3D) { G3.build(); layout(); }
 }
 
 // ---------------------------------------------------------------- Hebel (wie in der App)
@@ -935,7 +945,8 @@ function update(dt) {
   const we = $('cWarn'); if (we) we.classList.toggle('on', warn);
 
   // Halten an Stationen
-  const stopped = Math.abs(train.v) < 0.3 && Math.abs(leverVal) < 1 && mode !== 'menu';
+  if (mode === 'menu') armed = false; else if (Math.abs(train.v) > 2) armed = true;
+  const stopped = armed && Math.abs(train.v) < 0.3 && Math.abs(leverVal) < 1 && mode !== 'menu';
   let cand = null;
   if (mode === 'free' || (mode === 'license' && task && task.kind === 'jobs')) {
     for (const st of world.stations) for (let i = 0; i < BOWLS.length; i++) {
@@ -950,7 +961,7 @@ function update(dt) {
     if (hold && hold.st === cand.st && hold.i === cand.i && hold.sig === cand.sig) hold.t += dt; else hold = Object.assign({ t: 0 }, cand);
     if (hold.t >= HOLD) {
       if (hold.sig) { task.done = true; updateCard(); hold = null; taskDone(); }
-      else { const { st, i } = hold; hold = null; st.type === 'cont' ? load(st, i) : deliver(st, i); }
+      else { const { st, i } = hold; hold = null; armed = false; st.type === 'cont' ? load(st, i) : deliver(st, i); }
     }
   } else hold = null;
 
@@ -1045,7 +1056,7 @@ function render() {
 let last = 0;
 function frame(ts) {
   const dt = Math.min(0.05, last ? (ts - last) / 1000 : 0.016); last = ts;
-  if (world) { update(dt); render(); }
+  if (world) { update(dt); use3D ? G3.render() : render(); }
   requestAnimationFrame(frame);
 }
 
@@ -1220,11 +1231,680 @@ async function makePdf(canvas) {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
+// ================================================================ 3D-Ansicht (WebGL, ohne Bibliotheken)
+// Kamera schräg von oben, leicht seitlich. Weltkoordinaten wie oben (cm), z zeigt nach oben, Tischplatte bei z = 0.
+let use3D = false, G3 = null;
+const TRACK_H = 1.2, FLOOR_Z = -74;
+const hex = c => { c = c.replace('#', ''); if (c.length === 3) c = c.split('').map(x => x + x).join(''); const n = parseInt(c, 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
+const M4 = {
+  I: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
+  mul(a, b) { const o = new Array(16); for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) { let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; o[c * 4 + r] = s; } return o; },
+  trs(x, y, z, rz, sx, sy, sz) { const c = Math.cos(rz || 0), s = Math.sin(rz || 0); sx = sx || 1; sy = sy || sx; sz = sz || sx; return [c * sx, s * sx, 0, 0, -s * sy, c * sy, 0, 0, 0, 0, sz, 0, x, y, z, 1]; },
+  rotX(a) { const c = Math.cos(a), s = Math.sin(a); return [1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]; },
+  rotY(a) { const c = Math.cos(a), s = Math.sin(a); return [c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]; },
+  look(e, t, u) {
+    let f = [t[0] - e[0], t[1] - e[1], t[2] - e[2]]; const fl = Math.hypot(...f); f = f.map(v => v / fl);
+    let s = [f[1] * u[2] - f[2] * u[1], f[2] * u[0] - f[0] * u[2], f[0] * u[1] - f[1] * u[0]]; const sl = Math.hypot(...s); s = s.map(v => v / sl);
+    const w = [s[1] * f[2] - s[2] * f[1], s[2] * f[0] - s[0] * f[2], s[0] * f[1] - s[1] * f[0]];
+    const d = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    return [s[0], w[0], -f[0], 0, s[1], w[1], -f[1], 0, s[2], w[2], -f[2], 0, -d(s, e), -d(w, e), d(f, e), 1];
+  },
+  ortho(l, r, b, t, n, f) { return [2 / (r - l), 0, 0, 0, 0, 2 / (t - b), 0, 0, 0, 0, -2 / (f - n), 0, -(r + l) / (r - l), -(t + b) / (t - b), -(f + n) / (f - n), 1]; },
+  pt(m, x, y, z) { return [m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14], m[3] * x + m[7] * y + m[11] * z + m[15]]; },
+  dir(m, x, y, z) { const v = [m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z], l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; },
+  nm(m) { return [m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]]; },
+};
+const WHITE = [1, 1, 1];
+
+// Meshbaukasten: Position, Normale, Farbe, Texturkoordinate
+class MB {
+  constructor() { this.v = []; this.i = []; this.m = M4.I(); }
+  at(m) { this.m = m; return this; }
+  get n() { return this.v.length / 11; }
+  vert(x, y, z, nx, ny, nz, c, u, v) { const p = M4.pt(this.m, x, y, z), d = M4.dir(this.m, nx, ny, nz); this.v.push(p[0], p[1], p[2], d[0], d[1], d[2], c[0], c[1], c[2], u || 0, v || 0); return this.n - 1; }
+  tri(a, b, c) { this.i.push(a, b, c); }
+  quad(a, b, c, d) { this.i.push(a, b, c, a, c, d); }
+}
+// Drehkörper aus Profil [[r,z],...]; 'h' markiert eine Kante
+function lathe(mb, prof, segs, col, colFn, rot0) {
+  const P = [];
+  for (const q of prof) { if (q === 'h') P.push(Object.assign({}, P[P.length - 1], { hard: true })); else P.push({ r: q[0], z: q[1] }); }
+  for (let j = 0; j < P.length; j++) {
+    const a = P[j - 1], b = P[j + 1]; let dr = 0, dz = 0;
+    if (a && !P[j].hard) { dr += P[j].r - a.r; dz += P[j].z - a.z; }
+    if (b && !b.hard) { dr += b.r - P[j].r; dz += b.z - P[j].z; }
+    const l = Math.hypot(dr, dz) || 1; P[j].nr = dz / l; P[j].nz = -dr / l;
+  }
+  const base = mb.n;
+  for (let j = 0; j < P.length; j++) for (let i = 0; i <= segs; i++) {
+    const a = i / segs * TAU + (rot0 || 0), c = Math.cos(a), s = Math.sin(a), p = P[j];
+    mb.vert(p.r * c, p.r * s, p.z, p.nr * c, p.nr * s, p.nz, colFn ? colFn(p.r, p.z, a, j) : col);
+  }
+  for (let j = 0; j < P.length - 1; j++) {
+    if (P[j].r === P[j + 1].r && P[j].z === P[j + 1].z) continue;
+    for (let i = 0; i < segs; i++) { const a = base + j * (segs + 1) + i, b = a + segs + 1; mb.quad(a, a + 1, b + 1, b); }
+  }
+}
+const cyl = (mb, r, z0, z1, col, segs) => lathe(mb, [[0, z0], [r, z0], 'h', [r, z1], 'h', [0, z1]], segs || 20, col);
+function box(mb, x0, y0, z0, x1, y1, z1, col) {
+  const F = [[[1, 0, 0], [[x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1]]], [[-1, 0, 0], [[x0, y1, z0], [x0, y0, z0], [x0, y0, z1], [x0, y1, z1]]],
+    [[0, 1, 0], [[x1, y1, z0], [x0, y1, z0], [x0, y1, z1], [x1, y1, z1]]], [[0, -1, 0], [[x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1]]],
+    [[0, 0, 1], [[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]]], [[0, 0, -1], [[x0, y1, z0], [x1, y1, z0], [x1, y0, z0], [x0, y0, z0]]]];
+  for (const [n, q] of F) { const k = q.map(p => mb.vert(p[0], p[1], p[2], n[0], n[1], n[2], col)); mb.quad(k[0], k[1], k[2], k[3]); }
+}
+function ellip(mb, cx, cy, cz, rx, ry, rz, col, colFn, su, sv) {
+  su = su || 18; sv = sv || 12; const base = mb.n;
+  for (let j = 0; j <= sv; j++) { const v = j / sv * Math.PI, z = Math.cos(v), sr = Math.sin(v);
+    for (let i = 0; i <= su; i++) { const u = i / su * TAU, x = sr * Math.cos(u), y = sr * Math.sin(u); let nx = x / rx, ny = y / ry, nz = z / rz; const l = Math.hypot(nx, ny, nz) || 1;
+      mb.vert(cx + x * rx, cy + y * ry, cz + z * rz, nx / l, ny / l, nz / l, colFn ? colFn(u, v) : col); } }
+  for (let j = 0; j < sv; j++) for (let i = 0; i < su; i++) { const a = base + j * (su + 1) + i; mb.quad(a, a + su + 1, a + su + 2, a + 1); }
+}
+function prism(mb, poly, z0, z1, col) {
+  let cx = 0, cy = 0; poly.forEach(p => { cx += p[0] / poly.length; cy += p[1] / poly.length; });
+  for (const [z, nz] of [[z1, 1], [z0, -1]]) { const c = mb.vert(cx, cy, z, 0, 0, nz, col); const k = poly.map(p => mb.vert(p[0], p[1], z, 0, 0, nz, col)); for (let i = 0; i < k.length; i++) mb.tri(c, k[i], k[(i + 1) % k.length]); }
+  for (let i = 0; i < poly.length; i++) {
+    const p = poly[i], q = poly[(i + 1) % poly.length]; let nx = q[1] - p[1], ny = -(q[0] - p[0]); const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+    if (nx * ((p[0] + q[0]) / 2 - cx) + ny * ((p[1] + q[1]) / 2 - cy) < 0) { nx = -nx; ny = -ny; }
+    mb.quad(mb.vert(p[0], p[1], z0, nx, ny, 0, col), mb.vert(q[0], q[1], z0, nx, ny, 0, col), mb.vert(q[0], q[1], z1, nx, ny, 0, col), mb.vert(p[0], p[1], z1, nx, ny, 0, col));
+  }
+}
+function disc(mb, R, z, segs, col) { col = col || WHITE; const c = mb.vert(0, 0, z, 0, 0, 1, col, 0.5, 0.5), b = mb.n; for (let i = 0; i <= segs; i++) { const a = i / segs * TAU; mb.vert(R * Math.cos(a), R * Math.sin(a), z, 0, 0, 1, col, 0.5 + Math.cos(a) / 2, 0.5 + Math.sin(a) / 2); } for (let i = 0; i < segs; i++) mb.tri(c, b + i, b + i + 1); }
+function rectTex(mb, x0, y0, x1, y1, z) { mb.quad(mb.vert(x0, y0, z, 0, 0, 1, WHITE, 0, 0), mb.vert(x1, y0, z, 0, 0, 1, WHITE, 1, 0), mb.vert(x1, y1, z, 0, 0, 1, WHITE, 1, 1), mb.vert(x0, y1, z, 0, 0, 1, WHITE, 0, 1)); }
+// Rumpf als Folge von Querschnitten (Lok)
+function loft(mb, S, K, sec, colFn) {
+  const P = [];
+  for (let i = 0; i <= S; i++) { const row = []; for (let k = 0; k < K; k++) row.push(sec(i / S, k / K * TAU)); P.push(row); }
+  const base = mb.n, sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  for (let i = 0; i <= S; i++) {
+    let cx = 0, cy = 0, cz = 0; P[i].forEach(p => { cx += p[0] / K; cy += p[1] / K; cz += p[2] / K; });
+    for (let k = 0; k <= K; k++) {
+      const kk = k % K, p = P[i][kk], dk = sub(P[i][(kk + 1) % K], P[i][(kk + K - 1) % K]), ds = sub(P[Math.min(S, i + 1)][kk], P[Math.max(0, i - 1)][kk]);
+      let n = [dk[1] * ds[2] - dk[2] * ds[1], dk[2] * ds[0] - dk[0] * ds[2], dk[0] * ds[1] - dk[1] * ds[0]]; const l = Math.hypot(...n) || 1; n = n.map(v => v / l);
+      if (n[1] * (p[1] - cy) + n[2] * (p[2] - cz) < 0) n = n.map(v => -v);
+      mb.vert(p[0], p[1], p[2], n[0], n[1], n[2], colFn(p, n, i / S));
+    }
+  }
+  for (let i = 0; i < S; i++) for (let k = 0; k < K; k++) { const a = base + i * (K + 1) + k, b = a + K + 1; mb.quad(a, b, b + 1, a + 1); }
+  for (const [i, nx] of [[0, -1], [S, 1]]) { let cx = 0, cy = 0, cz = 0; P[i].forEach(p => { cx += p[0] / K; cy += p[1] / K; cz += p[2] / K; }); const c = mb.vert(cx, cy, cz, nx, 0, 0, colFn([cx, cy, cz], [nx, 0, 0], i / S)); const k0 = P[i].map(p => mb.vert(p[0], p[1], p[2], nx, 0, 0, colFn(p, [nx, 0, 0], i / S))); for (let k = 0; k < K; k++) mb.tri(c, k0[k], k0[(k + 1) % K]); }
+}
+const sp = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+
+function initGL() {
+  const c3 = $('cv3');
+  let gl = null;
+  try { gl = c3.getContext('webgl', { antialias: true, alpha: false }) || c3.getContext('experimental-webgl', { antialias: true, alpha: false }); } catch (e) { gl = null; }
+  if (!gl) return null;
+  const VS = `attribute vec3 aP;attribute vec3 aN;attribute vec3 aC;attribute vec2 aT;
+uniform mat4 uM;uniform mat4 uVP;uniform mat4 uL;uniform mat3 uNM;
+varying vec3 vN;varying vec3 vC;varying vec3 vW;varying vec2 vT;varying vec4 vL;
+void main(){vec4 w=uM*vec4(aP,1.0);vW=w.xyz;vN=uNM*aN;vC=aC;vT=aT;vL=uL*w;gl_Position=uVP*w;}`;
+  const FS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform sampler2D uTex;uniform sampler2D uSh;
+uniform float uUseTex,uSpec,uShine,uAlpha,uEmis,uShOn,uTexel;uniform vec3 uTint,uLd,uEye;
+varying vec3 vN;varying vec3 vC;varying vec3 vW;varying vec2 vT;varying vec4 vL;
+float up(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}
+float tap(vec2 uv,float z){return up(texture2D(uSh,uv))<z?0.0:1.0;}
+void main(){
+vec4 b=vec4(vC*uTint,1.0);
+if(uUseTex>0.5){vec4 t=texture2D(uTex,vT);b=vec4(t.rgb*uTint*vC,t.a);}
+if(b.a<0.04)discard;
+vec3 n=normalize(vN);float nl=dot(n,uLd);float sh=1.0;
+if(uShOn>0.5){vec3 p=vL.xyz/vL.w*0.5+0.5;
+ if(p.x>0.0&&p.x<1.0&&p.y>0.0&&p.y<1.0){float z=p.z-(0.0006+0.0016*(1.0-clamp(nl,0.0,1.0)));float o=uTexel*1.25;
+ sh=(tap(p.xy+vec2(-o,-o),z)+tap(p.xy+vec2(o,-o),z)+tap(p.xy+vec2(-o,o),z)+tap(p.xy+vec2(o,o),z)+tap(p.xy,z)*2.0)/6.0;}}
+float d=max(nl,0.0)*sh;vec3 v=normalize(uEye-vW);vec3 h=normalize(uLd+v);
+float s=pow(max(dot(n,h),0.0),uShine)*uSpec*(0.25+0.75*sh);
+float sky=0.5+0.5*n.z;
+vec3 col=b.rgb*(0.34+0.16*sky+0.58*d)+vec3(s);
+col=mix(col,b.rgb,uEmis);
+gl_FragColor=vec4(col,b.a*uAlpha);}`;
+  const DVS = `attribute vec3 aP;uniform mat4 uM;uniform mat4 uL;varying float vZ;void main(){vec4 p=uL*uM*vec4(aP,1.0);vZ=p.z*0.5+0.5;gl_Position=p;}`;
+  const DFS = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ);e-=e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);gl_FragColor=e;}`;
+  function prog(vs, fs) {
+    const p = gl.createProgram();
+    for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const s = gl.createShader(t); gl.shaderSource(s, src); gl.compileShader(s); if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); gl.attachShader(p, s); }
+    ['aP', 'aN', 'aC', 'aT'].forEach((n, i) => gl.bindAttribLocation(p, i, n));
+    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+    return { p, u };
+  }
+  let P, D;
+  try { P = prog(VS, FS); D = prog(DVS, DFS); } catch (e) { console.warn('WebGL-Shader:', e); return null; }
+  const aniso = gl.getExtension('EXT_texture_filter_anisotropic') || gl.getExtension('WEBKIT_EXT_texture_filter_anisotropic');
+  const maxTex = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+
+  function upload(mb) {
+    if (!mb.i.length) return null;
+    const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(mb.v), gl.STATIC_DRAW);
+    const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(mb.i), gl.STATIC_DRAW);
+    return { vb, ib, n: mb.i.length };
+  }
+  function freeMesh(m) { if (m) { gl.deleteBuffer(m.vb); gl.deleteBuffer(m.ib); } }
+  // Mehrere Objekte in einen Puffer, automatisch geteilt unter 65 536 Ecken
+  class Batch { constructor() { this.list = []; this.cur = new MB(); } get() { if (this.cur.n > 52000) { this.list.push(this.cur); this.cur = new MB(); } return this.cur; } done() { this.list.push(this.cur); return this.list.map(upload).filter(Boolean); } }
+
+  function tex(canvas, t, repeat) {
+    t = t || gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const w = repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, w); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, w);
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    return t;
+  }
+  // Textur aus einer 2D-Zeichnung: size Pixel decken [-R,R]² in cm ab
+  function drawTex(size, R, fn, t) { const c = document.createElement('canvas'); c.width = c.height = size; const g = c.getContext('2d'); g.setTransform(size / (2 * R), 0, 0, size / (2 * R), size / 2, size / 2); SPX = 0; fn(g); return tex(c, t); }
+
+  // Schattenkarte
+  const smSize = Math.min(maxTex, innerWidth * innerHeight > 900000 ? 2048 : 1536);
+  const smTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, smTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, smSize, smSize, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+  const smFb = gl.createFramebuffer(), smRb = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, smRb); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT16, smSize, smSize);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, smFb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, smTex, 0); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, smRb);
+  const smOk = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+  const LD = (() => { const v = [-0.5, 0.42, 1.0], l = Math.hypot(...v); return v.map(x => x / l); })();
+  const LVP = M4.mul(M4.ortho(-185, 185, -185, 185, 100, 1100), M4.look(LD.map(x => x * 600), [0, 0, -20], [0, 1, 0]));
+
+  // ---------------- Kamera
+  const CAM = { pitch: 0.98, yaw: 0.3, dist: 340, target: [0, 4, 0] };
+  function camFor(rot) {
+    const th = rot ? CAM.yaw + Math.PI / 2 : CAM.yaw, cp = Math.cos(CAM.pitch);
+    const t = rot ? [CAM.target[1] * 0, 0, CAM.target[2]] : CAM.target;
+    const e = [t[0] + Math.sin(th) * cp * CAM.dist, t[1] + Math.cos(th) * cp * CAM.dist, t[2] + Math.sin(CAM.pitch) * CAM.dist];
+    return { e, V: M4.look(e, t, [0, 0, 1]) };
+  }
+  // Bildausschnitt: alles, was auf dem Tisch steht (plus etwas Rand); Tischkante und Beine dürfen angeschnitten sein
+  const bb = [{ w: 1, h: 1, cx: 0, cy: 0 }, { w: 1, h: 1, cx: 0, cy: 0 }];
+  function computeBB() {
+    const pts = [], M = 7;
+    if (world) {
+      for (const o of world.objs) if (o.r) for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; pts.push([o.x + Math.cos(a) * (o.r + M), o.y + Math.sin(a) * (o.r + M), 0]); pts.push([o.x, o.y, (o.h3 || 4) + 2]); }
+      const T = world.T; for (let i = 0; i < T.N; i += 6) for (const d of [-OVER - M, OVER + M]) pts.push([T.X[i] - Math.sin(T.A[i]) * d, T.Y[i] + Math.cos(T.A[i]) * d, 0]);
+    } else for (const sx of [-1, 1]) for (const sy of [-1, 1]) pts.push([sx * TW / 2, sy * TH / 2, 0]);
+    for (const rot of [0, 1]) {
+      const { V } = camFor(rot); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (const [x, y, z] of pts) {
+        const cx = clamp(x, -TW / 2, TW / 2), cy = clamp(y, -TH / 2, TH / 2), p = M4.pt(V, cx, cy, z), Z = -p[2], nx = p[0] / Z, ny = -p[1] / Z;
+        x0 = Math.min(x0, nx); x1 = Math.max(x1, nx); y0 = Math.min(y0, ny); y1 = Math.max(y1, ny);
+      }
+      bb[rot] = { w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+    }
+  }
+  computeBB();
+  let V = null, VP = null, EYE = null, Pm = null;
+  function resize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    c3.width = Math.round(view.W * dpr); c3.height = Math.round(view.H * dpr);
+    c3.style.width = view.W + 'px'; c3.style.height = view.H + 'px';
+    const c = camFor(view.rot), b = bb[view.rot], k = view.sc, W = view.W, H = view.H, n = 40, f = 1600;
+    V = c.V; EYE = c.e;
+    Pm = [2 * k / W, 0, 0, 0, 0, 2 * k / H, 0, 0,
+      -(2 * view.ox / W - 2 * k * b.cx / W - 1), -(1 - 2 * view.oy / H + 2 * k * b.cy / H), (f + n) / (n - f), -1,
+      0, 0, 2 * f * n / (n - f), 0];
+    VP = M4.mul(Pm, V);
+    view.pxcm = k / CAM.dist;
+  }
+  function project(x, y, z) { const p = M4.pt(VP, x, y, z); return { x: (p[0] / p[3] * 0.5 + 0.5) * view.W, y: (0.5 - p[1] / p[3] * 0.5) * view.H }; }
+
+  // ---------------- Zeichnen
+  function bindMesh(m, depthOnly) {
+    gl.bindBuffer(gl.ARRAY_BUFFER, m.vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ib);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 44, 0);
+    if (!depthOnly) { gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 44, 12); gl.vertexAttribPointer(2, 3, gl.FLOAT, false, 44, 24); gl.vertexAttribPointer(3, 2, gl.FLOAT, false, 44, 36); }
+  }
+  const I4 = M4.I(), I3 = M4.nm(I4);
+  let pass = 'main';
+  function draw(m, o) {
+    if (!m) return; o = o || {};
+    if (pass === 'depth') { if (o.cast === false) return; gl.uniformMatrix4fv(D.u.uM, false, o.M || I4); bindMesh(m, true); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0); return; }
+    if (pass === 'opaque' && o.alpha != null && o.alpha < 1) return;
+    if (pass === 'blend' && !(o.alpha != null && o.alpha < 1)) return;
+    const u = P.u, M = o.M || I4;
+    gl.uniformMatrix4fv(u.uM, false, M); gl.uniformMatrix3fv(u.uNM, false, o.M ? M4.nm(M) : I3);
+    gl.uniform1f(u.uSpec, o.spec != null ? o.spec : 0.08); gl.uniform1f(u.uShine, o.shine || 10);
+    gl.uniform1f(u.uAlpha, o.alpha != null ? o.alpha : 1); gl.uniform1f(u.uEmis, o.emis || 0);
+    gl.uniform3fv(u.uTint, o.tint || WHITE); gl.uniform1f(u.uShOn, o.noShadow ? 0 : (smOk ? 1 : 0));
+    if (o.tex) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, o.tex); gl.uniform1f(u.uUseTex, 1); } else gl.uniform1f(u.uUseTex, 0);
+    bindMesh(m); gl.drawElements(gl.TRIANGLES, m.n, gl.UNSIGNED_SHORT, 0);
+  }
+
+  // ---------------- gemeinsame Bauteile
+  const unit = {};
+  { const q = new MB(); q.quad(q.vert(-0.5, -0.5, 0, 0, 0, 1, WHITE), q.vert(0.5, -0.5, 0, 0, 0, 1, WHITE), q.vert(0.5, 0.5, 0, 0, 0, 1, WHITE), q.vert(-0.5, 0.5, 0, 0, 0, 1, WHITE)); unit.quad = upload(q); }
+  { const q = new MB(); for (let i = 0; i < 48; i++) { const a = i / 48 * TAU, b = (i + 1) / 48 * TAU; const k = [[0.86, a], [1, a], [1, b], [0.86, b]].map(([r, t]) => q.vert(r * Math.cos(t), r * Math.sin(t), 0, 0, 0, 1, WHITE)); q.quad(...k); } unit.ring = upload(q); }
+  { const q = new MB(); box(q, -0.5, -0.5, 0, 0.5, 0.5, 1, WHITE); unit.box = upload(q); }
+  { const q = new MB(); ellip(q, 0, 0, 0, 1, 1, 1, WHITE, null, 12, 8); unit.ball = upload(q); }
+  { const q = new MB(); disc(q, 1, 0, 32); unit.disc = upload(q); }
+
+  // Lok-Teile (lokal: x nach vorne, z nach oben, z = 0 Schienenoberkante)
+  const train3 = {};
+  {
+    const WHITEB = hex('#f4f4f1'), RED = hex('#d62839'), DARK = hex('#23272f'), UNDER = hex('#3a3d44');
+    const cab = new MB();
+    const zb = 0.7;
+    const roof = x => x < 0.8 ? 4.5 : 0.7 + 3.8 * (1 - 0.78 * Math.pow((x - 0.8) / 4.8, 1.7));
+    const half = x => x < 1.0 ? 2.3 : 2.3 * Math.sqrt(Math.max(0.004, 1 - Math.pow((x - 1.0) / 4.62, 2.4)));
+    loft(cab, 26, 24, (t, a) => { const x = -5.5 + t * 11.1, w = half(x), zt = roof(x), zm = (zt + zb) / 2, hh = (zt - zb) / 2; return [x, w * sp(Math.cos(a), 0.45), zm + hh * sp(Math.sin(a), a > Math.PI ? 0.3 : 0.55)]; },
+      (p, n) => { const x = p[0], z = p[2], zt = roof(x); if (n[2] < -0.5) return UNDER; if (x > 1.9 && x < 5.0 && z > zb + (zt - zb) * 0.5 && (n[0] > 0.12 || n[2] > 0.5)) return DARK; if (z > zb + 0.25 && z < zb + 0.95 && Math.abs(n[1]) > 0.45) return RED; return WHITEB; });
+    const blk = hex('#1c1c1c');
+    for (const wx of [-3.6, -0.6]) for (const wy of [-2.05, 2.05]) { cab.at(M4.mul(M4.trs(wx, wy, 0.85), M4.rotX(Math.PI / 2))); cyl(cab, 0.85, -0.3, 0.3, blk, 14); }
+    cab.at(M4.I()); box(cab, -5.4, -1.6, 0.2, 2.6, 1.6, 0.75, UNDER);
+    train3.cab = upload(cab);
+    const mid = new MB();
+    loft(mid, 6, 24, (t, a) => { const x = -4.5 + t * 9; return [x, 2.4 * sp(Math.cos(a), 0.3), 2.6 + 1.9 * sp(Math.sin(a), 0.3)]; }, (p, n) => n[2] < -0.5 ? UNDER : hex('#efefeb'));
+    box(mid, 0.4, 2.35, 2.2, 1.6, 2.45, 2.7, hex('#555'));
+    train3.mid = upload(mid);
+    const lamp = new MB(); for (const y of [-0.75, 0.75]) ellip(lamp, 0, y, 0, 0.32, 0.32, 0.32, WHITE, null, 10, 6); train3.lamp = upload(lamp);
+    // Schalen-Anhänger
+    const base = new MB(), W = hex('#f5f5f2');
+    box(base, -2.8, -1.8, 0.05, 2.8, 1.8, 0.6, UNDER);
+    lathe(base, [[0, 0.6], [7.3, 0.6], 'h', [7.3, 0.6], [7.3, 1.45], [7.15, 1.6], 'h', [7.15, 1.6], [0, 1.6]], 36, W);
+    box(base, -9.6, -1.6, 0.6, 9.6, 1.6, 1.7, W);
+    for (const x of [-9.6, 9.6]) { base.at(M4.trs(x, 0, 0)); cyl(base, 1.6, 0.6, 1.7, W, 14); base.at(M4.I()); }
+    train3.base = upload(base);
+    const nut = new MB(), SIL = hex('#d5d9de');
+    for (const x of [-8.6, 8.6]) { nut.at(M4.trs(x, 0, 1.7)); lathe(nut, [[0, 0], [0.95, 0], 'h', [0.95, 0], [0.95, 0.45], 'h', [0.95, 0.45], [0, 0.45]], 6, SIL); lathe(nut, [[0.7, 0.45], [0.68, 0.75], [0.45, 1.05], [0, 1.15]], 12, SIL); }
+    train3.nut = upload(nut);
+    const bowl = new MB();
+    lathe(bowl, [[0, 1.6], [3.5, 1.6], 'h', [3.7, 2.0], [5.0, 3.5], [6.0, 5.0], [6.35, 5.7], 'h', [6.45, 5.85], [6.2, 5.95], 'h', [6.0, 5.8], [5.2, 4.5], [4.2, 3.1], [3.3, 2.2], [0, 2.2]], 40, hex('#c3c8ce'));
+    train3.bowl = upload(bowl);
+    const cDisc = new MB(); disc(cDisc, 1, 0, 32); train3.cdisc = upload(cDisc);
+    const link = new MB(); box(link, 0, -1.45, 0, 1, 1.45, 1, W); train3.link = upload(link);
+  }
+  const bowlInner = z => { const P = [[3.3, 2.2], [4.2, 3.1], [5.2, 4.5], [6.0, 5.8]]; if (z <= P[0][1]) return P[0][0]; for (let i = 0; i < 3; i++) if (z <= P[i + 1][1]) return P[i][0] + (P[i + 1][0] - P[i][0]) * (z - P[i][1]) / (P[i + 1][1] - P[i][1]); return 6; };
+
+  // Fußboden-Textur (kachelbar)
+  const floorTex = (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d'), s = 512 / 104, r = mulberry32(42);
+    g.setTransform(s, 0, 0, s, 0, 0);
+    for (let row = 0; row < 8; row++) { let x = -r() * 60; while (x < 104) { const l = 40 + r() * 50, h = r(); for (const dx of [0, 104, -104]) { g.fillStyle = `hsl(${30 + h * 6},${40 + h * 10}%,${50 + h * 9}%)`; g.fillRect(x + dx, row * 13, l - 0.4, 12.6); g.fillStyle = 'rgba(90,50,20,.08)'; g.fillRect(x + dx, row * 13 + 3 + h * 6, l - 0.4, 0.3); } x += l; } }
+    return tex(c, null, true);
+  })();
+
+  // ---------------- Szene pro Tisch
+  let S = null;
+  function freeScene() {
+    if (!S) return;
+    S.meshes.forEach(d => freeMesh(d.m));
+    S.textures.forEach(t => gl.deleteTexture(t));
+    S = null;
+  }
+  function build() {
+    freeScene();
+    const Wd = world, T = Wd.T, meshes = [], textures = [], dyn = { plates: [], conts: [] };
+    const add = (mb, o) => { const m = upload(mb); if (m) meshes.push(Object.assign({ m }, o)); return m; };
+    const T2 = (size, R, fn) => { const t = drawTex(size, R, fn); textures.push(t); return t; };
+    // Boden, Tisch
+    { const f = new MB(); f.quad(f.vert(-700, -700, FLOOR_Z, 0, 0, 1, WHITE, -700 / 104, -700 / 104), f.vert(700, -700, FLOOR_Z, 0, 0, 1, WHITE, 700 / 104, -700 / 104), f.vert(700, 700, FLOOR_Z, 0, 0, 1, WHITE, 700 / 104, 700 / 104), f.vert(-700, 700, FLOOR_Z, 0, 0, 1, WHITE, -700 / 104, 700 / 104)); add(f, { tex: floorTex, spec: 0.12, shine: 20 }); }
+    const gsz = Math.min(2048, maxTex), gc = document.createElement('canvas'); gc.width = gc.height = gsz;
+    { const g = gc.getContext('2d'); g.setTransform(gsz / TW, 0, 0, gsz / TH, gsz / 2, gsz / 2); SPX = 0;
+      g.fillStyle = '#f5f3ee'; g.fillRect(-TW, -TH, 2 * TW, 2 * TH); drawTable(g, Wd);
+      for (const o of Wd.objs) if (o.k === 'napkin') drawObj(g, o);
+      if (Wd.cable) drawCable(g, Wd.cable);
+      drawTrack(g, T); }
+    const gtex = tex(gc); textures.push(gtex);
+    const guv = (x, y) => [x / TW + 0.5, y / TH + 0.5];
+    { const t = new MB(); const q = [[-TW / 2, -TH / 2], [TW / 2, -TH / 2], [TW / 2, TH / 2], [-TW / 2, TH / 2]].map(([x, y]) => t.vert(x, y, 0, 0, 0, 1, WHITE, ...guv(x, y))); t.quad(...q); add(t, { tex: gtex, spec: 0.1, shine: 16 }); }
+    // Schienen: Oberseite mit Tischtextur, Seiten in Buchenholz
+    { const top = new MB(), side = new MB(), WOOD = hex('#c79a62');
+      for (let i = 0; i <= T.N; i++) { const k = i % T.N, a = T.A[k], nx = -Math.sin(a), ny = Math.cos(a), x = T.X[k], y = T.Y[k];
+        for (const o of [-2.2, 2.2]) top.vert(x + nx * o, y + ny * o, TRACK_H, 0, 0, 1, WHITE, ...guv(x + nx * o, y + ny * o));
+        for (const o of [-2.2, 2.2]) { const sg = Math.sign(o); side.vert(x + nx * o, y + ny * o, 0, nx * sg, ny * sg, 0, WOOD); side.vert(x + nx * o, y + ny * o, TRACK_H, nx * sg, ny * sg, 0.3, WOOD); } }
+      for (let i = 0; i < T.N; i++) { const a = i * 2; top.quad(a, a + 2, a + 3, a + 1); const b = i * 4; side.quad(b, b + 4, b + 5, b + 1); side.quad(b + 2, b + 6, b + 7, b + 3); }
+      add(top, { tex: gtex, spec: 0.15, shine: 16 }); add(side, { spec: 0.1 }); }
+    // Tischkante und Beine
+    { const b = new MB(), TC = hex('#ebe8e1'); box(b, -TW / 2, -TH / 2, -3.5, TW / 2, TH / 2, -0.02, TC);
+      for (const sx of [-1, 1]) for (const sy of [-1, 1]) box(b, sx * (TW / 2 - 4) - 3, sy * (TH / 2 - 4) - 3, FLOOR_Z, sx * (TW / 2 - 4) + 3, sy * (TH / 2 - 4) + 3, -3.5, hex('#dedad2'));
+      add(b, { spec: 0.15, shine: 20 }); }
+    // Objekte
+    const mats = { matte: new Batch(), satin: new Batch(), metal: new Batch(), glass: new Batch(), water: new Batch() };
+    for (const o of Wd.objs) buildObj(o, mats, add, T2, dyn);
+    const mo = { matte: { spec: 0.06, shine: 8 }, satin: { spec: 0.35, shine: 28 }, metal: { spec: 0.9, shine: 60 }, glass: { spec: 1.0, shine: 90, alpha: 0.28, cast: false }, water: { spec: 0.6, shine: 60, alpha: 0.3, cast: false } };
+    for (const k in mats) mats[k].done().forEach(m => meshes.push(Object.assign({ m }, mo[k])));
+    // Inhalte der Schalen des Zugs
+    const bowlTex = train.bowls.map(() => ({ t: null, key: '' }));
+    S = { meshes, textures, dyn, bowlTex };
+    computeBB();
+  }
+  function contentTex(slot, size, R, key, fn) { if (slot.key === key && slot.t) return slot.t; slot.t = drawTex(size, R, fn, slot.t); slot.key = key; return slot.t; }
+
+  function buildObj(o, mats, add, T2, dyn) {
+    const at = (mb, x, y, z, r) => mb.at(M4.trs(o.x + (x || 0), o.y + (y || 0), z || 0, (o.rot || 0) + (r || 0)));
+    const atw = (mb, x, y, z, r) => mb.at(M4.mul(M4.trs(o.x, o.y, 0, o.rot || 0), M4.trs(x || 0, y || 0, z || 0, r || 0)));
+    const C = hex;
+    switch (o.k) {
+      case 'raclette': {
+        let m = at(mats.matte.get()); lathe(m, [[0, 0], [16.5, 0], 'h', [16.5, 0], [17.3, 0.8], [17.3, 3.6], 'h', [17.3, 3.6], [0, 3.6]], 40, C('#1b1b1e'));
+        m = at(mats.metal.get()); lathe(m, [[0, 3.6], [21.2, 3.6], 'h', [21.2, 3.6], [21.4, 4.1], 'h', [21.4, 4.1], [0, 4.1]], 48, C('#b9bcc2'));
+        for (let i = 0; i < 8; i++) { const a = i / 8 * TAU + 0.2; m = mats.matte.get(); m.at(M4.mul(M4.trs(o.x, o.y, 0, (o.rot || 0) + a), M4.I())); prism(m, [[9, -2.6], [21.5, -3.9], [22.6, 0], [21.5, 3.9], [9, 2.6]], 4.1, 5.0, C('#26262a')); box(m, 21.5, -1, 4.5, 23.4, 1, 5.1, C('#141416')); }
+        for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + 0.6; m = at(mats.metal.get(), Math.cos(a + o.rot) * 14, Math.sin(a + o.rot) * 14); cyl(m, 0.6, 4.1, 8.8, C('#8b8f96'), 10); }
+        m = at(mats.satin.get()); lathe(m, [[0, 8.8], [18.6, 8.8], 'h', [18.6, 8.8], [19.2, 9.4], [19.2, 10.5], 'h', [19.2, 10.5], [18.5, 10.8], 'h', [18.5, 10.8], [0, 10.8]], 48, C('#2a2a2e'));
+        const t = T2(512, 18.5, g => { const gr = g.createRadialGradient(-6, -6, 2, 0, 0, 19); gr.addColorStop(0, '#4a4a50'); gr.addColorStop(1, '#232327'); circ(g, 0, 0, 18.5); fillC(g, gr);
+          g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 0.55; g.lineCap = 'round';
+          for (let i = 0; i < 26; i++) { g.save(); g.rotate(i / 26 * TAU); g.beginPath(); g.moveTo(5.6, 0); for (let r = 5.6; r < 17.4; r += 0.5) g.lineTo(r, Math.sin(r * 0.55) * 1.1); g.stroke(); g.restore(); }
+          g.strokeStyle = 'rgba(255,255,255,.1)'; g.lineWidth = 0.25; for (let i = 0; i < 26; i++) { g.save(); g.rotate(i / 26 * TAU + 0.03); g.beginPath(); g.moveTo(5.6, 0.3); for (let r = 5.6; r < 17.4; r += 0.5) g.lineTo(r, Math.sin(r * 0.55) * 1.1 + 0.3); g.stroke(); g.restore(); }
+          circ(g, 0, 0, 5); fillC(g, '#2f2f34'); });
+        const d = new MB(); at(d); disc(d, 18.5, 10.81, 48); add(d, { tex: t, spec: 0.35, shine: 30 });
+        o.h3 = 11; break;
+      }
+      case 'castle': {
+        const cols = ['#e63946', '#2d6cdf', '#f4a300', '#2f9e5b', '#9b5de5'].map(C);
+        let m = at(mats.satin.get()); box(m, -17, -17, 0, 17, 17, 1.4, C('#e9cf9e'));
+        m = at(mats.satin.get());
+        box(m, -12, -17, 1.4, 12, -13, 8, cols[4]); box(m, -12, 13, 1.4, 12, 17, 8, cols[0]); box(m, -17, -12, 1.4, -13, 12, 8, cols[1]); box(m, 13, -12, 1.4, 17, 12, 8, cols[2]);
+        for (const [x, y, c] of [[-12, -14.9, 0], [-4, -14.9, 2], [4, -14.9, 3], [12, -14.9, 1]]) box(m, x - 1.5, y - 2, 8, x + 1.5, y + 2, 10, cols[c]);
+        for (const [x, y, c, r] of [[-13.5, -13.5, 3, 0], [13.5, -13.5, 0, 1], [-13.5, 13.5, 4, 2], [13.5, 13.5, 2, 3]]) { at(m, Math.cos(o.rot) * x - Math.sin(o.rot) * y, Math.sin(o.rot) * x + Math.cos(o.rot) * y); cyl(m, 4, 1.4, 13, cols[c], 20); lathe(m, [[0, 13], [4.8, 13], 'h', [4.8, 13], [0, 19.5]], 20, cols[(c + 2) % 5]); }
+        at(m); box(m, -5.5, -5.5, 1.4, 5.5, 5.5, 11, C('#f4a300')); lathe(m, [[0, 11], [7.6, 11], 'h', [7.6, 11], [0, 17]], 4, C('#e63946'), null, Math.PI / 4);
+        cyl(m, 0.35, 17, 23, C('#6b4a2b'), 8); box(m, 0.3, -0.1, 20.5, 4, 0.1, 22.8, C('#e63946'));
+        o.h3 = 20; break;
+      }
+      case 'plate': {
+        const m = at(mats.satin.get()); lathe(m, [[0, 0], [6.5, 0], 'h', [6.5, 0], [7.2, 0.3], [7.6, 0.9], [10, 1.5], [11, 2.0], 'h', [11, 2.0], [10.7, 2.25], [9.6, 1.85], [7.7, 1.12], 'h', [7.7, 1.12], [0, 1.12]], 44, C('#efe9dc'));
+        const d = new MB(); at(d); disc(d, 7.7, 1.13, 40);
+        const slot = { t: null, key: '' }; const md = upload(d);
+        dyn.plates.push({ o, m: md, slot }); o.h3 = 2; break;
+      }
+      case 'pan': {
+        let m = at(mats.matte.get()); box(m, -8, -6, 0, 4, 6, 0.4, C('#b8895a'));
+        m = at(mats.satin.get()); prism(m, [[-7, -4.6], [-7, 4.6], [1.5, 3.2], [2.8, 0], [1.5, -3.2]], 0.4, 1.5, C('#26262a')); box(m, 2.4, -0.9, 0.9, 8.9, 0.9, 1.5, C('#141416'));
+        m = atw(mats.matte.get(), 0, 0, 0, 0.25); box(m, -5, -1, 1.5, 1, 1.2, 1.8, C('#d9b07c')); box(m, 0.6, -0.45, 1.55, 7, 0.45, 1.85, C('#cfa36e'));
+        o.h3 = 2; break;
+      }
+      case 'glass': {
+        const g = at(mats.glass.get()); lathe(g, [[0, 0], [4.0, 0], 'h', [4.0, 0], [4.25, 11], 'h', [4.25, 11], [3.9, 11], 'h', [3.9, 11], [3.7, 0.9], 'h', [3.7, 0.9], [0, 0.9]], 8, C('#e8f2f8'));
+        const w = at(mats.water.get()); lathe(w, [[0, 0.9], [3.66, 0.9], 'h', [3.66, 0.9], [3.82, 7.6], 'h', [3.82, 7.6], [0, 7.6]], 16, C('#bfe0f0'));
+        o.h3 = 11; break;
+      }
+      case 'carafe': {
+        const g = at(mats.glass.get()); lathe(g, [[0, 0], [5.6, 0], 'h', [5.6, 0], [5.8, 8], [4.5, 13], [2.4, 16], [2.6, 19], 'h', [2.6, 19], [2.2, 19], 'h', [2.2, 19], [2.0, 16], [4.1, 13], [5.3, 8], [5.1, 0.6], 'h', [5.1, 0.6], [0, 0.6]], 24, C('#e8f2f8'));
+        const w = at(mats.water.get()); lathe(w, [[0, 0.6], [5.05, 0.6], [5.25, 8], [4.6, 10], 'h', [4.6, 10], [0, 10]], 24, C('#bfe0f0'));
+        o.h3 = 19; break;
+      }
+      case 'mill': {
+        for (const [x, c] of [[-1.6, '#f4f2ee'], [1.6, '#2c2c30']]) { const m = atw(mats.satin.get(), x, 0, 0); lathe(m, [[0, 0], [1.4, 0], 'h', [1.4, 0], [1.45, 4.5], [1.2, 5.5], [0.5, 5.9], [0, 5.95]], 18, C(c)); }
+        o.h3 = 6; break;
+      }
+      case 'board': {
+        const m = at(mats.matte.get()); box(m, -8.5, -5.2, 0, 8.5, 5.2, 1.5, C('#c08a50'));
+        const t = T2(256, 8.5, g => { const oo = Object.assign({}, o, { x: 0, y: 0, rot: 0 }); drawObj(g, oo); });
+        const d = new MB(); at(d); rectTex(d, -8.5, -8.5, 8.5, 8.5, 1.51); add(d, { tex: t, spec: 0.1, alphaTest: true, cast: false });
+        o.h3 = 2; break;
+      }
+      case 'cbowl': {
+        const m = at(mats.satin.get()); lathe(m, [[0, 0], [3.2, 0], 'h', [3.2, 0], [3.4, 0.5], [5.6, 2.3], [o.r, 4.3], 'h', [o.r, 4.3], [o.r - 0.3, 4.5], 'h', [o.r - 0.4, 4.4], [5.3, 2.6], [3.0, 0.8], 'h', [3.0, 0.8], [0, 0.8]], 36, C(o.col));
+        const t = T2(256, 5.4, g => { circ(g, 0, 0, 5.4); fillC(g, o.col); const gr = g.createRadialGradient(0, 0, 1, 0, 0, 5.4); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.18)'); circ(g, 0, 0, 5.4); fillC(g, gr); for (const f of o.fill) drawItem(g, o.ing, f.x, f.y, f.r, f.sd); });
+        const d = new MB(); at(d); disc(d, 5.35, 2.6, 36); add(d, { tex: t, spec: 0.2, shine: 20, cast: false });
+        o.h3 = 4.5; break;
+      }
+      case 'pot': {
+        const m = at(mats.satin.get()); lathe(m, [[0, 0], [4, 0], 'h', [4, 0], [4.3, 0.6], [6.6, 3], [o.r, 5], 'h', [o.r, 5], [o.r - 0.35, 5.2], 'h', [o.r - 0.5, 5.1], [6.2, 3.2], [3.8, 0.8], 'h', [3.8, 0.8], [0, 0.8]], 36, C('#f4f1ea'));
+        const l = at(mats.satin.get()); lathe(l, [[0, 3.9], [6.15, 3.9], 'h', [6.15, 3.9], [0, 3.9]], 36, C(ING[o.ing].liquid));
+        const lc = at(mats.satin.get()); disc(lc, 6.15, 3.9, 36, C(ING[o.ing].liquid));
+        const h = atw(mats.metal.get(), 0, 0, 0); box(h, 1.5, -0.45, 4.6, 10.5, 0.45, 5.0, C('#cfd3da')); ellip(h, 1.2, 0, 4.1, 2, 2, 0.6, C('#cfd3da'));
+        o.h3 = 5; break;
+      }
+      case 'cup': {
+        const m = at(mats.satin.get()); lathe(m, [[0, 0], [2.8, 0], 'h', [2.8, 0], [3.5, 7], 'h', [3.5, 7], [3.1, 7], 'h', [3.1, 7], [2.5, 0.6], 'h', [2.5, 0.6], [0, 0.6]], 24, C(o.c));
+        box(m, 3.1, -0.4, 2, 4.8, 0.4, 5.5, C(o.c));
+        const j = at(mats.satin.get()); cyl(j, 3.0, 0.6, 5.2, C('#ffe9a8'), 20);
+        o.h3 = 7; break;
+      }
+      case 'ball': {
+        const m = at(mats.satin.get()); const cols = ['#e63946', '#ffffff', '#2d6cdf', '#ffffff', '#f4a300', '#ffffff'].map(C);
+        ellip(m, 0, 0, 4.4, 4.4, 4.4, 4.4, null, u => cols[Math.floor(u / TAU * 6) % 6], 24, 16); o.h3 = 8.8; break;
+      }
+      case 'top': {
+        const m = at(mats.satin.get()); const cols = ['#9b5de5', '#f4a300', '#2f9e5b', '#e63946'].map(C);
+        lathe(m, [[0, 0], [0.4, 0.3], [4.5, 2.7], 'h', [4.5, 2.7], [4.3, 3.7], [0.8, 4.5], 'h', [0.8, 4.5], [0.6, 8], [0, 8.1]], 28, null, (r, z) => z > 4.4 ? C('#6b4a2b') : cols[Math.floor(r * 0.9) % 4]);
+        o.h3 = 8; break;
+      }
+      case 'car': {
+        const m = at(mats.satin.get()), c = C(o.c); box(m, -5, -2.4, 1, 5, 2.4, 3, c); box(m, -1.8, -1.9, 3, 2.2, 1.9, 4.9, C('#cfe6f5')); box(m, -1.5, -1.6, 4.9, 1.9, 1.6, 5.1, c);
+        for (const [x, y] of [[-3, -2.6], [3, -2.6], [-3, 2.6], [3, 2.6]]) { m.at(M4.mul(M4.trs(o.x, o.y, 0, o.rot), M4.mul(M4.trs(x, y, 1.1), M4.rotX(Math.PI / 2)))); cyl(m, 1.1, -0.45, 0.45, C('#222'), 14); }
+        o.h3 = 5; break;
+      }
+      case 'blocks': {
+        const m = at(mats.satin.get()); box(m, -5.5, -4.5, 0, -1.5, -0.5, 4, C('#e63946')); box(m, -3, 0, 0, 1, 4, 4, C('#f4a300'));
+        at(m, Math.cos(o.rot) * 1 - Math.sin(o.rot) * -3, Math.sin(o.rot) * 1 + Math.cos(o.rot) * -3); cyl(m, 2, 0, 4, C('#2d6cdf'), 20);
+        at(m, Math.cos(o.rot) * 3.4 - Math.sin(o.rot) * 2.4, Math.sin(o.rot) * 3.4 + Math.cos(o.rot) * 2.4); lathe(m, [[0, 0], [2.6, 0], 'h', [2.6, 0], [0, 4]], 3, C('#2f9e5b'));
+        o.h3 = 4; break;
+      }
+      case 'rings': {
+        const m = at(mats.satin.get()); const cols = ['#e63946', '#f4a300', '#2f9e5b', '#2d6cdf', '#9b5de5'].map(C);
+        cyl(m, 5, 0, 0.8, C('#d9b07c'), 24); cyl(m, 0.55, 0.8, 11, C('#d9b07c'), 10);
+        let z = 0.8; for (let i = 0; i < 5; i++) { const r = 4.6 - i * 0.65, h = 1.7; lathe(m, [[0.6, z], [r - 0.6, z], [r, z + h / 2], [r - 0.6, z + h], [0.6, z + h]], 24, cols[i]); z += h; }
+        ellip(m, 0, 0, 11.3, 1, 1, 0.8, C('#e63946')); o.h3 = 12; break;
+      }
+      case 'duckling': case 'ente': {
+        const k = o.k === 'ente' ? 1.9 : 1, m = mats.satin.get(); m.at(M4.mul(M4.trs(o.x, o.y, 0, o.rot), M4.trs(0, 0, 0, 0, k)));
+        ellip(m, 0, 0.5, 1.9, 2.4, 3.1, 1.9, C('#f9d423')); ellip(m, 0, -1.9, 4.0, 1.6, 1.6, 1.6, C('#fbe04a'));
+        ellip(m, 0, -3.5, 3.8, 0.75, 0.9, 0.35, C('#f77f00')); ellip(m, -0.8, -3.0, 4.5, 0.25, 0.25, 0.25, C('#222')); ellip(m, 0.8, -3.0, 4.5, 0.25, 0.25, 0.25, C('#222'));
+        ellip(m, 0, 3.4, 2.8, 0.9, 0.8, 0.9, C('#f9d423')); ellip(m, -2.0, 0.8, 2.3, 0.7, 1.8, 1.0, C('#efc21c')); ellip(m, 2.0, 0.8, 2.3, 0.7, 1.8, 1.0, C('#efc21c'));
+        o.h3 = 5.6 * k; break;
+      }
+      case 'teddy': case 'hase': {
+        const m = at(mats.matte.get()), te = o.k === 'teddy', B = C(te ? '#a8703f' : '#f2ede8'), L = C(te ? '#d9a66f' : '#fde3ec'), D2 = C(te ? '#9a6536' : '#ece5de');
+        ellip(m, 0, 0.6, 4.4, 4.0, 3.6, 4.6, B); ellip(m, 0, -1.8, 4.4, 2.4, 1.8, 3.0, L);
+        ellip(m, -2.4, -3.0, 1.5, 1.5, 2.4, 1.4, D2); ellip(m, 2.4, -3.0, 1.5, 1.5, 2.4, 1.4, D2);
+        ellip(m, -4.1, -0.8, 5.2, 1.3, 1.3, 2.4, D2); ellip(m, 4.1, -0.8, 5.2, 1.3, 1.3, 2.4, D2);
+        ellip(m, 0, 0.3, 10.6, 3.4, 3.2, 3.2, B); ellip(m, 0, -2.6, 9.9, 1.5, 1.1, 1.1, L); ellip(m, 0, -3.6, 10.3, 0.5, 0.35, 0.4, C(te ? '#2a1a10' : '#f28aa8'));
+        ellip(m, -1.2, -2.7, 11.4, 0.35, 0.3, 0.35, C('#111')); ellip(m, 1.2, -2.7, 11.4, 0.35, 0.3, 0.35, C('#111'));
+        if (te) { ellip(m, -2.7, 0.6, 13.2, 1.3, 0.8, 1.3, D2); ellip(m, 2.7, 0.6, 13.2, 1.3, 0.8, 1.3, D2); ellip(m, 0, -1.6, 7.6, 1.6, 0.6, 0.6, C('#d62839')); }
+        else { ellip(m, -1.3, 0.6, 16, 0.9, 0.6, 3.4, B); ellip(m, 1.3, 0.6, 16, 0.9, 0.6, 3.4, B); ellip(m, -1.3, 0.1, 16, 0.5, 0.2, 2.6, C('#f6b7cc')); ellip(m, 1.3, 0.1, 16, 0.5, 0.2, 2.6, C('#f6b7cc')); }
+        o.h3 = te ? 14.5 : 19; break;
+      }
+      case 'dino': {
+        const m = at(mats.satin.get()), G1 = C('#5cb85c'), G2 = C('#4aa64a');
+        ellip(m, 0, 1, 3.6, 3.4, 5, 3.4, G1); ellip(m, 0, -3.8, 6.4, 1.6, 2.4, 2.4, G1); ellip(m, 0, -5.4, 8.8, 2.2, 2.8, 2.0, C('#6cc86c'));
+        ellip(m, 0, 6.8, 2.2, 1.3, 4.2, 1.2, G2);
+        for (const [x, y] of [[-2.6, -2], [2.6, -2], [-2.6, 3.4], [2.6, 3.4]]) ellip(m, x, y, 1.2, 1.3, 1.5, 1.4, G2);
+        ellip(m, -1.0, -7.3, 9.6, 0.35, 0.3, 0.35, C('#111')); ellip(m, 1.0, -7.3, 9.6, 0.35, 0.3, 0.35, C('#111'));
+        for (let i = 0; i < 5; i++) { at(m, Math.cos(o.rot) * 0 - Math.sin(o.rot) * (-2.6 + i * 1.9), Math.sin(o.rot) * 0 + Math.cos(o.rot) * (-2.6 + i * 1.9)); lathe(m, [[0, 6.4 - Math.abs(i - 1.5) * 0.35], [0.9, 6.4 - Math.abs(i - 1.5) * 0.35], 'h', [0.9, 6.4 - Math.abs(i - 1.5) * 0.35], [0, 8 - Math.abs(i - 1.5) * 0.4]], 4, C('#f4a300')); }
+        o.h3 = 11; break;
+      }
+    }
+  }
+
+  // ---------------- Bild zeichnen
+  let partBuf = gl.createBuffer(), partIdx = gl.createBuffer(), atlas = null;
+  const ATL = {}; // Sprite-Atlas: Zutaten und Tropfen
+  function buildAtlas() {
+    const keys = Object.keys(ING), cell = 64, c = document.createElement('canvas'); c.width = c.height = 512;
+    const g = c.getContext('2d'); let n = 0; SPX = 0;
+    for (const k of keys) for (let v = 0; v < 3; v++) {
+      const cx = (n % 8) * cell + 32, cy = Math.floor(n / 8) * cell + 32; g.setTransform(cell / 6, 0, 0, cell / 6, cx, cy);
+      if (ING[k].liquid) drawItem(g, ING[k].liquid, 0, 0, 0, 0, 2.2); else drawItem(g, k, 0, 0, 0, v / 3 + 0.1);
+      ATL[k + v] = [(n % 8) / 8, Math.floor(n / 8) / 8]; n++;
+    }
+    for (const col of ['#efe6cc', '#5b3119']) { const cx = (n % 8) * cell + 32, cy = Math.floor(n / 8) * cell + 32; g.setTransform(cell / 6, 0, 0, cell / 6, cx, cy); drawItem(g, col, 0, 0, 0, 0, 2.2); ATL[col] = [(n % 8) / 8, Math.floor(n / 8) / 8]; n++; }
+    atlas = tex(c);
+  }
+  buildAtlas();
+  function sprites(list) {
+    if (!list.length) return null;
+    const v = [], idx = [];
+    for (const s of list) {
+      const a = ATL[s.key] || ATL[Object.keys(ATL)[0]], h = s.size / 2, c = Math.cos(s.rot), sn = Math.sin(s.rot), b = v.length / 11;
+      for (const [dx, dy, u, w] of [[-h, -h, 0, 0], [h, -h, 1, 0], [h, h, 1, 1], [-h, h, 0, 1]])
+        v.push(s.x + dx * c - dy * sn, s.y + dx * sn + dy * c, s.z, 0, 0, 1, 1, 1, 1, a[0] + (u * 0.96 + 0.02) / 8, a[1] + (w * 0.96 + 0.02) / 8);
+      idx.push(b, b + 1, b + 2, b, b + 2, b + 3);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER, partBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(v), gl.DYNAMIC_DRAW);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, partIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(idx), gl.DYNAMIC_DRAW);
+    return { vb: partBuf, ib: partIdx, n: idx.length };
+  }
+  const itemKey = (t, sd) => ING[t] ? t + Math.min(2, Math.floor((sd || 0) * 3)) : t;
+
+  function sceneDraws(t) {
+    const T = world.T, s = train.s, list = [];
+    for (const d of S.meshes) list.push(d);
+    // Teller mit gelieferten Zutaten
+    for (const p of S.dyn.plates) {
+      const o = p.o, key = o.items.length + ':' + o.items.length;
+      const tx = contentTex(p.slot, 256, 7.7, key, g => { const gr = g.createRadialGradient(-2, -2, 1, 0, 0, 7.7); gr.addColorStop(0, '#f8f4ea'); gr.addColorStop(1, '#e9e2d3'); circ(g, 0, 0, 7.7); fillC(g, gr);
+        for (const it of o.items) { const x = it.x * Math.cos(-o.rot) - it.y * Math.sin(-o.rot), y = it.x * Math.sin(-o.rot) + it.y * Math.cos(-o.rot);
+          if (it.liq) { circ(g, x, y, it.r); fillC(g, it.liq); circ(g, x - it.r * 0.3, y - it.r * 0.3, it.r * 0.3); fillC(g, 'rgba(255,255,255,.3)'); } else drawItem(g, it.t, x, y, it.rot - o.rot, it.sd); } });
+      list.push({ m: p.m, tex: tx, spec: 0.3, shine: 24, cast: false });
+    }
+    // Zug
+    const poses = BOWLS.map(o => bowlPose(T, s - o)), loco = LOCO.map(([a, b]) => segPose(T, s - a, s - b));
+    const fwd = train.v > 0.3, rev = train.v < -0.3, breath = 0.5 - 0.5 * Math.cos(t * TAU / 3.2), br = Math.max(0, (breath - 0.35) / 0.65);
+    const litF = fwd ? 1 : br, litR = rev ? 1 : br;
+    loco.forEach((p, i) => {
+      const M = M4.trs(p.x, p.y, TRACK_H, p.a + (i === 2 ? Math.PI : 0));
+      list.push({ m: i === 1 ? train3.mid : train3.cab, M, spec: 0.45, shine: 40 });
+      if (i !== 1) { const lit = i === 0 ? litF : litR; list.push({ m: train3.lamp, M: M4.mul(M, M4.trs(5.25, 0, 1.55)), tint: lit > 0.05 ? [1, 0.93, 0.66] : [0.85, 0.85, 0.82], emis: lit > 0.05 ? 0.4 + lit * 0.6 : 0, cast: false }); }
+    });
+    const lug = (p, d) => [p.x + Math.cos(p.a) * d, p.y + Math.sin(p.a) * d];
+    const linkM = (a, b, w, h, z0) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return M4.mul(M4.trs(a[0], a[1], z0, Math.atan2(dy, dx)), [l + 1.6, 0, 0, 0, 0, w, 0, 0, 0, 0, h, 0, -0.8, 0, 0, 1]); };
+    for (let i = 0; i < poses.length - 1; i++) list.push({ m: train3.link, M: linkM(lug(poses[i], -8.6), lug(poses[i + 1], 8.6), 1, 0.9, TRACK_H + 1.75), spec: 0.2 });
+    { const a = T.pos(s - 32.6); list.push({ m: unit.box, M: linkM([a.x, a.y], lug(poses[0], 8.6), 0.9, 0.9, TRACK_H + 1.2), tint: hex('#9aa0a8'), spec: 0.6, shine: 40 }); }
+    poses.forEach((p, i) => {
+      const b = train.bowls[i], jx = b.wob ? Math.sin(t * 38 + i) * 0.25 * b.wob : 0;
+      const M = M4.trs(p.x, p.y, TRACK_H, p.a);
+      list.push({ m: train3.base, M, spec: 0.25, shine: 24 });
+      list.push({ m: train3.nut, M, spec: 1, shine: 50, cast: false });
+      const Mb = M4.mul(M, M4.trs(jx, 0, 0));
+      list.push({ m: train3.bowl, M: Mb, spec: 1.1, shine: 70, tint: b.warn > 0.01 ? [1, 1 - 0.35 * b.warn, 1 - 0.55 * b.warn] : WHITE });
+      if (b.liquid > 0.01 || b.items.length) {
+        const liq = b.liquid > 0.01, z = liq ? 2.2 + Math.min(1, b.liquid) * 2.8 : 3.2, R = bowlInner(z) - 0.05;
+        const slot = S.bowlTex[i], key = (liq ? 'L' + b.liqColor : 'I') + b.items.length + ':' + (b.items[0] ? b.items[0].t : '');
+        const tx = contentTex(slot, 128, 6, key, g => { if (liq) { circ(g, 0, 0, 6); fillC(g, b.liqColor); circ(g, -2, -2, 2.2); fillC(g, 'rgba(255,255,255,.22)'); } for (const it of b.items) drawItem(g, it.t, it.x, it.y, it.rot, it.sd); });
+        list.push({ m: train3.cdisc, M: M4.mul(Mb, M4.trs(0, 0, z, 0, liq ? R : 6)), tex: tx, spec: liq ? 0.8 : 0.2, shine: liq ? 60 : 16, cast: false });
+      }
+    });
+    return list;
+  }
+
+  function overlayDraws(t, pulse) {
+    const T = world.T, list = [];
+    const marks = [];
+    if (mode === 'license' && task) {
+      if (task.kind === 'signal') marks.push({ s: task.sig, sig: true });
+      else for (const j of task.jobs) { if (j.state === 'load') marks.push({ st: j.cont }); if (j.state === 'carry') marks.push({ st: j.seat }); }
+    }
+    const green = [0.29, 0.87, 0.5];
+    for (const m of marks) {
+      const s = m.sig ? m.s : m.st.s, p = T.pos(s), a = T.ang(s);
+      list.push({ m: unit.quad, M: M4.trs(p.x, p.y, TRACK_H + 0.06, a, TOL * 2, 12, 1), tint: green, emis: 1, alpha: 0.4 + 0.25 * pulse, cast: false, noShadow: true });
+      if (m.sig) {
+        const nx = -Math.sin(a), ny = Math.cos(a), side = T.inside(p.x + nx * 9, p.y + ny * 9) ? -1 : 1, sx = p.x + nx * 9 * side, sy = p.y + ny * 9 * side;
+        list.push({ m: unit.box, M: M4.trs(sx, sy, 0, a, 0.8, 0.8, 9), tint: hex('#3a3f4a'), spec: 0.3 });
+        list.push({ m: unit.box, M: M4.trs(sx, sy, 9, a, 1.8, 1.8, 4.4), tint: hex('#2b2f3a'), spec: 0.3 });
+        list.push({ m: unit.ball, M: M4.mul(M4.trs(sx, sy, 12, a), M4.trs(0, 0, 0, 0, 0.75)), tint: green, emis: 0.6 + 0.4 * pulse, cast: false });
+        list.push({ m: unit.ball, M: M4.mul(M4.trs(sx, sy, 10, a), M4.trs(0, 0, 0, 0, 0.75)), tint: [0.35, 0.12, 0.12], spec: 0.5, cast: false });
+      } else {
+        const o = m.st.obj; list.push({ m: unit.ring, M: M4.trs(o.x, o.y, 0.08, 0, o.r + 2.4 + pulse * 1.2), tint: green, emis: 1, alpha: 0.55 + 0.35 * pulse, cast: false, noShadow: true });
+      }
+    }
+    // Zutaten: fliegend, gekleckert
+    const sp = [];
+    for (const c of crumbs) sp.push({ key: c.liq ? c.t : itemKey(c.t, c.sd), x: c.tx, y: c.ty, z: c.z3 || 0.06, rot: c.rot || 0, size: c.liq ? 3.4 : 3.6 });
+    for (const p of particles) {
+      const k = (p.age - p.delay) / p.dur; if (k < 0) continue;
+      let tx = p.tx, ty = p.ty, tz = 1; if (p.bi != null) { const b = bowlXY(p.bi); tx = b.x; ty = b.y; tz = TRACK_H + 4; } else if (p.plate) tz = 1.3; else if (p.crumb) tz = 0.1;
+      const e = Math.min(1, k), z0 = p.bi != null ? 4 : TRACK_H + 4;
+      sp.push({ key: p.liq ? p.t : itemKey(p.t, p.sd), x: p.fx + (tx - p.fx) * e, y: p.fy + (ty - p.fy) * e, z: z0 + (tz - z0) * e + Math.sin(e * Math.PI) * p.h * 1.4, rot: (p.rot || 0) + e * 3, size: p.liq ? 3 : 3.6 });
+    }
+    const spm = sprites(sp);
+    return { list, spm };
+  }
+
+  function render3() {
+    const t = now, pulse = 0.5 + 0.5 * Math.sin(t * 5);
+    for (const c of crumbs) if (c.z3 == null) c.z3 = world.T.near(c.tx, c.ty).d < 2.6 ? TRACK_H + 0.08 : 0.06;
+    const list = sceneDraws(t), ov = overlayDraws(t, pulse);
+    gl.enable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
+    // Schatten
+    if (smOk) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, smFb); gl.viewport(0, 0, smSize, smSize);
+      gl.clearColor(1, 1, 1, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(D.p); gl.uniformMatrix4fv(D.u.uL, false, LVP);
+      gl.enableVertexAttribArray(0); for (let i = 1; i < 4; i++) gl.disableVertexAttribArray(i);
+      pass = 'depth'; for (const d of list) if (!(d.alpha < 1)) draw(d.m, d); for (const d of ov.list) draw(d.m, d);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    }
+    gl.viewport(0, 0, $('cv3').width, $('cv3').height);
+    gl.clearColor(0.16, 0.11, 0.07, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    gl.useProgram(P.p);
+    for (let i = 0; i < 4; i++) gl.enableVertexAttribArray(i);
+    const u = P.u;
+    gl.uniformMatrix4fv(u.uVP, false, VP); gl.uniformMatrix4fv(u.uL, false, LVP); gl.uniform3fv(u.uLd, LD); gl.uniform3fv(u.uEye, EYE);
+    gl.uniform1f(u.uTexel, 1 / smSize); gl.uniform1i(u.uTex, 0); gl.uniform1i(u.uSh, 1);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, smTex); gl.activeTexture(gl.TEXTURE0);
+    gl.disable(gl.BLEND);
+    pass = 'opaque'; for (const d of list) draw(d.m, d); for (const d of ov.list) draw(d.m, d);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    if (ov.spm) { pass = 'opaque'; gl.depthMask(true); draw(ov.spm, { tex: atlas, spec: 0.15, cast: false }); }
+    pass = 'blend'; gl.depthMask(false);
+    for (const d of ov.list) draw(d.m, d);
+    for (const d of list) draw(d.m, d);
+    gl.depthMask(true); gl.disable(gl.BLEND);
+    overlay2D(t, pulse, litGlow(t));
+  }
+  function litGlow(t) {
+    const T = world.T, s = train.s, fwd = train.v > 0.3, rev = train.v < -0.3, breath = 0.5 - 0.5 * Math.cos(t * TAU / 3.2), br = Math.max(0, (breath - 0.35) / 0.65);
+    const a = segPose(T, s - LOCO[0][0], s - LOCO[0][1]), b = segPose(T, s - LOCO[2][0], s - LOCO[2][1]);
+    return [[a, a.a, fwd ? 1 : br], [b, b.a + Math.PI, rev ? 1 : br]];
+  }
+  // 2D-Ebene über der 3D-Ansicht: Lichtschein, Schilder, Sprechblasen, Haltering
+  function overlay2D(t, pulse, glows) {
+    const g = ctx, d = view.dpr;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
+    g.globalCompositeOperation = 'lighter';
+    for (const [p, a, k] of glows) {
+      if (k < 0.05) continue;
+      const q = project(p.x + Math.cos(a) * 8, p.y + Math.sin(a) * 8, TRACK_H + 1.5), r = Math.max(14, view.pxcm * 10) * d;
+      const gr = g.createRadialGradient(q.x * d, q.y * d, 0, q.x * d, q.y * d, r); gr.addColorStop(0, `rgba(255,220,130,${0.45 * k})`); gr.addColorStop(1, 'rgba(255,220,130,0)');
+      g.fillStyle = gr; g.fillRect(q.x * d - r, q.y * d - r, 2 * r, 2 * r);
+    }
+    g.globalCompositeOperation = 'source-over';
+    if (view.pxcm > 2.1) for (const st of world.stations) {
+      const o = st.obj; let maxY = -1e9, cx = 0;
+      for (let i = 0; i < 8; i++) { const a = i / 8 * TAU, q = project(o.x + Math.cos(a) * o.r, o.y + Math.sin(a) * o.r, 0); if (q.y > maxY) maxY = q.y; cx += q.x / 8; }
+      tag(g, cx * d, (maxY + 11) * d, st.name, st.type === 'seat' ? st.def.c : null);
+    }
+    if (hold && !hold.sig) {
+      const p = bowlXY(hold.i), q = project(p.x, p.y, TRACK_H + 6), q2 = project(p.x + 8.5, p.y, TRACK_H + 6), r = Math.max(10, Math.hypot(q2.x - q.x, q2.y - q.y)) * d;
+      g.beginPath(); g.arc(q.x * d, q.y * d, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, hold.t / HOLD)); g.strokeStyle = '#4ade80'; g.lineWidth = 4 * d; g.lineCap = 'round'; g.stroke(); g.lineCap = 'butt';
+    }
+    if (mode === 'license' && task && task.jobs) for (const j of task.jobs) {
+      if (j.state === 'done') continue;
+      const st = j.state === 'load' ? j.cont : j.seat, o = st.obj, q = project(o.x, o.y, (o.h3 || 4) + 2);
+      const txt = j.state === 'load' ? `${ING[j.ing].e} hier laden` : `${ING[j.ing].e} hierher`;
+      g.font = `700 ${12 * d}px Nunito, system-ui, sans-serif`;
+      const w = g.measureText(txt).width + 16 * d, h = 22 * d, x = q.x * d, y = q.y * d - 18 * d - pulse * 3 * d;
+      g.fillStyle = '#1b2238'; rr(g, x - w / 2, y - h / 2, w, h, 8 * d); g.fill();
+      g.beginPath(); g.moveTo(x - 5 * d, y + h / 2 - 1); g.lineTo(x, y + h / 2 + 6 * d); g.lineTo(x + 5 * d, y + h / 2 - 1); g.fill();
+      g.strokeStyle = '#4ade80'; g.lineWidth = 2 * d; rr(g, x - w / 2, y - h / 2, w, h, 8 * d); g.stroke();
+      g.fillStyle = '#f6ecd4'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(txt, x, y + d);
+    }
+  }
+  c3.addEventListener('webglcontextlost', e => { e.preventDefault(); use3D = false; c3.style.display = 'none'; layout(); }, false);
+  return { bb, resize, build, render: render3, project };
+}
+try { G3 = initGL(); use3D = !!G3; } catch (e) { console.warn('3D nicht verfügbar:', e); use3D = false; }
+if (!use3D) $('cv3').style.display = 'none';
+
 // ---------------------------------------------------------------- Start
 addEventListener('resize', () => { layout(); });
 addEventListener('orientationchange', () => setTimeout(layout, 200));
 layout(); newWorld(); drawLever(); updateCard();
 (document.fonts && document.fonts.load ? Promise.all([document.fonts.load('700 20px Fredoka'), document.fonts.load('600 20px Fredoka'), document.fonts.load('400 20px Nunito'), document.fonts.load('700 20px Nunito')]) : Promise.resolve()).catch(() => { }).then(() => { staticDirty = true; });
 requestAnimationFrame(frame);
-window.__st = { get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
+window.__st = { G3: () => G3, get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
 })();

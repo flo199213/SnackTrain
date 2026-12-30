@@ -12,7 +12,8 @@
 html,body{margin:0;height:100%;overflow:hidden;background:#2a1d12;overscroll-behavior:none;-webkit-tap-highlight-color:transparent;
 -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;font-family:'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;color:#1d2433}
 body .topnav.mini{font-size:0;padding:3px}body .topnav.mini a{padding:7px 12px}body .topnav.mini a i{font-size:18px;margin:0;display:inline}
-#cv{position:fixed;left:0;top:0;display:block;touch-action:none}
+#cv,#cv3{position:fixed;left:0;top:0;display:block;touch-action:none}
+#cv{pointer-events:none}
 #lever{position:fixed;touch-action:none;z-index:10;filter:drop-shadow(0 6px 14px rgba(0,0,0,.45))}
 #lever svg{width:100%;height:100%;display:block;cursor:grab}
 #lever svg text{fill:#f6ecd4;font-family:'Fredoka',system-ui,sans-serif;font-weight:600}
@@ -75,6 +76,7 @@ label.sw{display:flex;align-items:center;cursor:pointer}label.sw input{width:18p
 </head>
 <body>
 <nav class="topnav"><a href="./" title="Programmieren"><i>⚡</i>Programmieren</a><a href="anleitung.html" title="Anleitung"><i>📖</i>Anleitung</a><a class="on" href="fuehrerschein.html" title="Führerschein"><i>🎓</i>Führerschein</a></nav>
+<canvas id="cv3"></canvas>
 <canvas id="cv"></canvas>
 <div id="card" hidden></div>
 <div id="lever"></div>
