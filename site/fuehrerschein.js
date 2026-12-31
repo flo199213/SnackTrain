@@ -346,8 +346,9 @@ function drawTrack(g, T) {
   g.strokeStyle = 'rgba(150,100,50,.18)'; g.lineWidth = 0.1;
   for (let i = 0; i < T.N; i += 2) { const s0 = i, len = 3 + rr2() * 9, off = (rr2() < 0.5 ? -1 : 1) * (1.5 + rr2() * 0.5); g.beginPath(); for (let k = 0; k < len; k++) { const j = (s0 + k) % T.N, a = T.A[j]; const x = T.X[j] - Math.sin(a) * off, y = T.Y[j] + Math.cos(a) * off; k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
   // Stoßstellen der Holzschienen mit Verbinder
-  let s = 0; const pieces = [17, 20, 20, 14];
+  let s = 0; const pieces = [17, 20, 20, 14]; T.joints = [];
   while (s < T.L - 8) {
+    T.joints.push(s);
     const j = Math.round(s / T.step) % T.N, a = T.A[j], nx = -Math.sin(a), ny = Math.cos(a), x = T.X[j], y = T.Y[j];
     g.beginPath(); g.moveTo(x - nx * 2.2, y - ny * 2.2); g.lineTo(x + nx * 2.2, y + ny * 2.2); strokeC(g, '#9b7244', 0.22);
     const tx = Math.cos(a), ty = Math.sin(a);
@@ -645,7 +646,7 @@ function layout() {
   toastEl.style.top = Math.max(view.oy - th / 2 + 10, mini ? 8 : 60) + 'px';
   Object.assign(lever.style, { left: levBox.x + 'px', top: levBox.y + 'px', width: levBox.w + 'px', height: levBox.h + 'px' });
   Object.assign(card.style, { left: cardBox.x + 'px', top: cardBox.y + 'px', width: cardBox.w + 'px', maxHeight: cardBox.hMax ? cardBox.hMax + 'px' : '' });
-  card.classList.toggle('compact', !!cardBox.compact); card.classList.toggle('narrow', cardBox.w < 250);
+  card.classList.toggle('compact', !!cardBox.compact); card.classList.toggle('narrow', cardBox.w < 400); card.classList.toggle('tiny', cardBox.w < 280);
   view.dpr = Math.min(2.5, window.devicePixelRatio || 1);
   cv.width = Math.round(W * view.dpr); cv.height = Math.round(H * view.dpr);
   cv.style.width = W + 'px'; cv.style.height = H + 'px';
@@ -688,7 +689,7 @@ function renderStatic() {
 
 // ---------------------------------------------------------------- Spielzustand
 const train = { s: 0, v: 0, bowls: [] };
-let mode = 'menu', leverVal = 0, leverLock = false, spring = localStorage.getItem('st_spring') === '1';
+let mode = 'menu', leverVal = 0, leverLock = false, spring = localStorage.getItem('st_spring2') === '1';
 let armed = false, particles = [], crumbs = [], hold = null, task = null, taskIdx = 0, lic = null, deliveries = 0, now = 0;
 function resetBowls() { train.bowls = BOWLS.map(() => ({ items: [], liquid: 0, liqTarget: 0, liqColor: '', ing: null, slosh: 0, wob: 0, warn: 0, pending: 0 })); }
 
@@ -773,9 +774,15 @@ let toastT = 0;
 function toast(html, ms) { toastEl.innerHTML = html; toastEl.classList.add('on'); toastT = now + (ms || 1800) / 1000; }
 const fmt = t => { t = Math.max(0, Math.floor(t)); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 
+function setSpring(on) {
+  spring = on; localStorage.setItem('st_spring2', on ? '1' : '0'); $('mSpring').checked = on;
+  if (!on) springAnim = false; else if (!drag) springAnim = true;
+  updateCard();
+}
+const cardBtns = () => `<button class="ib${spring ? ' on' : ''}" id="cSpring" title="Hebel federt auf 0 zurück: ${spring ? 'an' : 'aus'}">${spring ? '↩️' : '📌'}</button><button class="ib${sound.on ? ' on' : ''}" id="cSnd" title="Fahrgeräusch: ${sound.on ? 'an' : 'aus'}">${sound.on ? '🔊' : '🔇'}</button><button class="ib" id="cMenu" title="Menü">☰</button>`;
 function cardHTML() {
   if (mode === 'free') {
-    return `<div class="ch"><span class="pill">🚂 Freie Fahrt</span><button class="ib" id="cMenu" title="Menü">☰</button></div>
+    return `<div class="ch"><span class="pill">🚂 <span class="pt">Freie </span>Fahrt</span>${cardBtns()}</div>
 <p class="ct">Halte eine <b>leere Schale</b> an einer Zutat, um sie zu beladen. Halte dann eine <b>volle Schale</b> an einem Teller, um abzuliefern.</p>
 <div class="cs"><span>🍽️ Lieferungen: <b id="cDel">${deliveries}</b></span></div>
 <div class="cb"><button class="sb" id="cNew">🎲 Neuer Tisch</button></div><div class="warn" id="cWarn">⚠️ Zu schnell in der Kurve!</div>`;
@@ -783,7 +790,7 @@ function cardHTML() {
   if (mode === 'license' && task) {
     const dots = Array.from({ length: TASKS }, (_, i) => `<i class="${i < taskIdx ? 'd' : i === taskIdx ? 'c' : ''}"></i>`).join('');
     const steps = task.steps().map(s => `<li class="${s.done ? 'ok' : ''}">${s.done ? '✅' : '⬜'} ${s.t}</li>`).join('');
-    return `<div class="ch"><span class="pill">🎓 Aufgabe ${taskIdx + 1}/${TASKS}</span><span class="dots">${dots}</span><button class="ib" id="cMenu" title="Menü">☰</button></div>
+    return `<div class="ch"><span class="pill">🎓 <span class="pt">Aufgabe </span>${taskIdx + 1}/${TASKS}</span><span class="dots">${dots}</span>${cardBtns()}</div>
 <h3>${task.title}</h3><p class="ct">${task.text}</p><ul class="cl">${steps}</ul>
 <div class="cs"><span>${task.limit ? '⏳ Noch' : '⏱️'} <b id="cTime">${fmt(task.limit ? task.limit - (lic.time - task.start) : lic.time)}</b></span><span>💧 Gekleckert: <b id="cSp">${lic.spills}</b></span></div>
 <div class="warn" id="cWarn">⚠️ Zu schnell in der Kurve!</div>`;
@@ -793,6 +800,8 @@ function cardHTML() {
 function updateCard() {
   card.innerHTML = cardHTML(); card.hidden = !card.innerHTML;
   const m = $('cMenu'); if (m) m.onclick = openMenu;
+  const sp = $('cSpring'); if (sp) sp.onclick = () => { setSpring(!spring); toast(spring ? '↩️ Hebel federt auf 0 zurück' : '📌 Hebel bleibt stehen'); };
+  const sn = $('cSnd'); if (sn) sn.onclick = () => { sound.toggle(); updateCard(); toast(sound.on ? '🔊 Fahrgeräusch an' : '🔇 Fahrgeräusch aus'); };
   const n = $('cNew'); if (n) n.onclick = () => { newWorld(); deliveries = 0; updateCard(); toast('🎲 Neuer Tisch gedeckt!'); };
 }
 
@@ -862,6 +871,9 @@ function stationActive(st, bi) {
   }
   return false;
 }
+// Schalen werden immer gut voll gemacht (gehäuft)
+const fullN = ing => Math.min(64, Math.max(14, Math.round(ING[ing].k * 2.6)));
+const fillOf = b => b.items.length ? Math.min(1, b.items.length / (b.full || fullN(b.ing))) : Math.min(1, b.liquid);
 function load(st, bi) {
   const b = train.bowls[bi], I = ING[st.ing], o = st.obj;
   b.ing = st.ing; b.pending = 1;
@@ -869,7 +881,8 @@ function load(st, bi) {
     b.liqColor = I.liquid;
     for (let k = 0; k < 7; k++) particles.push({ t: I.liquid, sd: 0, fx: o.x, fy: o.y, bi, delay: k * 0.07, dur: 0.45, age: 0, h: 5, liq: true, last: k === 6 });
   } else {
-    for (let k = 0; k < I.k; k++) particles.push({ t: st.ing, sd: Math.random(), rot: Math.random() * TAU, fx: o.x + (Math.random() - 0.5) * 6, fy: o.y + (Math.random() - 0.5) * 6, bi, delay: k * (0.6 / I.k), dur: 0.5, age: 0, h: 6, last: k === I.k - 1 });
+    const n = fullN(st.ing); b.full = n;
+    for (let k = 0; k < n; k++) particles.push({ t: st.ing, sd: Math.random(), rot: Math.random() * TAU, fx: o.x + (Math.random() - 0.5) * 6, fy: o.y + (Math.random() - 0.5) * 6, bi, delay: k * (0.75 / n), dur: 0.5, age: 0, h: 6, last: k === n - 1 });
   }
   if (mode === 'license') for (const j of task.jobs) if (j.cont === st && j.state === 'load') { j.state = 'carry'; j.bowl = bi; break; }
   toast(`${I.e} ${I.n} geladen!`, 1200);
@@ -912,6 +925,90 @@ function lostAll(bi) {
   toast('😬 Alles verschüttet! Hol Nachschub.', 1800); updateCard();
 }
 
+// ---------------------------------------------------------------- Fahrgeräusch (Web Audio, synthetisch)
+// Leises ICE-Singen der Fahrmotoren (Tonhöhe folgt der Geschwindigkeit), Rollgeräusch und
+// „Tock“ an den Stoßstellen der Holzschienen. Beladene Schalen klingen schwerer und dumpfer.
+const sound = (() => {
+  const S = { on: localStorage.getItem('st_snd') !== '0', ac: null };
+  let n = null, idle = 0, lastS = null, trac = 0, lastV = 0;
+  const AXLES = [1.5, 9.5, 13, 19.5, 23, 31];        // Achsen der Lok hinter der Spitze (cm)
+  function init() {
+    if (S.ac) return;
+    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+    const ac = S.ac = new AC();
+    const master = ac.createGain(); master.gain.value = 0;
+    const comp = ac.createDynamicsCompressor(); comp.threshold.value = -20; comp.ratio.value = 4;
+    master.connect(comp); comp.connect(ac.destination);
+    const noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = noiseBuf.getChannelData(0);
+    let b0 = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b0 = 0.97 * b0 + 0.03 * w; d[i] = w * 0.35 + b0 * 2.2; }
+    const noise = ac.createBufferSource(); noise.buffer = noiseBuf; noise.loop = true;
+    // Motor: zwei leicht verstimmte Sägezähne + Oberton, durch einen Bandpass
+    const mf = ac.createBiquadFilter(); mf.type = 'bandpass'; mf.Q.value = 1.6;
+    const mg = ac.createGain(); mg.gain.value = 0; mf.connect(mg); mg.connect(master);
+    const osc = [['sawtooth', 1, 0.5], ['sawtooth', 1.498, 0.32], ['sine', 3.01, 0.22]].map(([t, k, g]) => { const o = ac.createOscillator(); o.type = t; const gg = ac.createGain(); gg.gain.value = g; o.connect(gg); gg.connect(mf); o.start(); return { o, k }; });
+    const lfo = ac.createOscillator(), lg = ac.createGain(); lfo.frequency.value = 5.3; lg.gain.value = 0; lfo.connect(lg); lg.connect(mg.gain); lfo.start();
+    // Rollen und Rumpeln
+    const rf = ac.createBiquadFilter(); rf.type = 'lowpass'; rf.Q.value = 0.7;
+    const rg = ac.createGain(); rg.gain.value = 0; noise.connect(rf); rf.connect(rg); rg.connect(master);
+    const uf = ac.createBiquadFilter(); uf.type = 'lowpass'; uf.frequency.value = 140;
+    const ug = ac.createGain(); ug.gain.value = 0; noise.connect(uf); uf.connect(ug); ug.connect(master);
+    noise.start();
+    // kurzer Klick für Schienenstöße
+    const clk = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.05), ac.sampleRate), cd = clk.getChannelData(0);
+    for (let i = 0; i < cd.length; i++) { const t = i / ac.sampleRate; cd[i] = (Math.random() * 2 - 1) * Math.exp(-t * 140) * 0.7 + Math.sin(t * TAU * 420) * Math.exp(-t * 90); }
+    n = { master, mf, mg, osc, lg, rf, rg, ug, clk };
+  }
+  function tock(when, vol, dull) {
+    const ac = S.ac, s = ac.createBufferSource(); s.buffer = n.clk; s.playbackRate.value = 1.15 - 0.35 * dull + Math.random() * 0.08;
+    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500 - 700 * dull; f.Q.value = 1.4;
+    const g = ac.createGain(); g.gain.value = vol; s.connect(f); f.connect(g); g.connect(n.master); s.start(when);
+  }
+  const bowlLoad = fillOf;
+  S._n = () => n;
+  S.unlock = () => { if (!S.on) return; init(); if (S.ac && S.ac.state === 'suspended') S.ac.resume(); };
+  S.toggle = () => { S.on = !S.on; localStorage.setItem('st_snd', S.on ? '1' : '0'); if (S.on) S.unlock(); else if (S.ac) { n.master.gain.setTargetAtTime(0, S.ac.currentTime, 0.05); setTimeout(() => S.ac.state === 'running' && !S.on && S.ac.suspend(), 300); } };
+  S.update = dt => {
+    if (!world) return;
+    const T = world.T, v = Math.abs(train.v), sp = v / VMAX;
+    const acc = dt > 0 ? Math.abs(train.v - lastV) / dt : 0; lastV = train.v;
+    trac += ((acc > 3 ? Math.min(1, acc / ACC) : 0) - trac) * Math.min(1, dt * 6);
+    if (!S.on || !S.ac || mode === 'menu' || document.hidden) { lastS = train.s; if (S.ac && n && S.ac.state === 'running') { n.master.gain.setTargetAtTime(0, S.ac.currentTime, 0.08); if (!S.on || document.hidden || mode === 'menu') { idle += dt; if (idle > 1) S.ac.suspend(); } } return; }
+    if (v > 0.05) { idle = 0; if (S.ac.state === 'suspended') S.ac.resume(); } else idle += dt;
+    if (S.ac.state !== 'running') { lastS = train.s; return; }
+    const loads = train.bowls.map(bowlLoad), load = loads.reduce((a, b) => a + b, 0) / loads.length;
+    const t = S.ac.currentTime, tc = 0.06, mv = Math.min(1, v * 0.6);
+    n.master.gain.setTargetAtTime(v > 0.05 ? 1.6 : 0, t, v > 0.05 ? 0.05 : 0.25);
+    const f = (62 + 560 * Math.pow(sp, 0.9)) * (1 - 0.1 * load);
+    for (const o of n.osc) o.o.frequency.setTargetAtTime(f * o.k, t, tc);
+    n.mf.frequency.setTargetAtTime(Math.min(4000, f * 2.2 + 300) * (1 - 0.25 * load), t, tc);
+    n.mg.gain.setTargetAtTime(mv * 0.045 * (0.35 + 0.65 * Math.min(1, trac * (1 + 0.6 * load))), t, tc);
+    n.lg.gain.setTargetAtTime(mv * 0.006, t, tc);
+    n.rf.frequency.setTargetAtTime((260 + 1500 * sp) * (1 - 0.35 * load), t, tc);
+    n.rg.gain.setTargetAtTime(0.075 * Math.pow(sp, 0.8) * (0.75 + 0.5 * load), t, tc);
+    n.ug.gain.setTargetAtTime(0.12 * Math.pow(sp, 0.7) * (0.2 + 0.8 * load), t, tc);
+    // Schienenstöße: jede Achse, die eine Stoßstelle überfährt, klackt einmal
+    if (lastS != null && T.joints && v > 0.5) {
+      let ds = train.s - lastS; if (ds > T.L / 2) ds -= T.L; if (ds < -T.L / 2) ds += T.L;
+      if (Math.abs(ds) < 20) {
+        const wheels = AXLES.map(o => [o, 0.15]).concat(BOWLS.map((o, i) => [o, loads[i]]));
+        let cnt = 0;
+        for (const [o, l] of wheels) {
+          const a = T.wrap(lastS - o), b = a + ds;
+          for (const j of T.joints) for (const jj of [j, j + T.L, j - T.L]) {
+            if ((ds > 0 && jj > a && jj <= b) || (ds < 0 && jj < a && jj >= b)) {
+              if (cnt++ < 6) tock(t + Math.random() * 0.01, (0.05 + 0.12 * Math.min(1, sp * 1.6)) * (0.7 + 0.6 * l), l);
+            }
+          }
+        }
+      }
+    }
+    lastS = train.s;
+  };
+  addEventListener('pointerdown', S.unlock, true); addEventListener('keydown', S.unlock, true);
+  document.addEventListener('visibilitychange', () => { if (document.hidden && S.ac && S.ac.state === 'running') S.ac.suspend(); });
+  return S;
+})();
+
 // ---------------------------------------------------------------- Update
 function update(dt) {
   now += dt;
@@ -934,8 +1031,9 @@ function update(dt) {
     if (b.liqTarget > b.liquid) b.liquid = Math.min(b.liqTarget, b.liquid + dt * 1.5);
     const full = b.items.length || b.liquid > 0.05;
     if (!full || mode === 'menu') { b.slosh = 0; b.wob = 0; b.warn = 0; return; }
-    const kap = T.kap(train.s - BOWLS[i]), a = train.v * train.v * Math.abs(kap);
-    let thr = A_SPILL; if (b.liquid > 0.05) thr *= 0.72; if (task && task.sauce && b.liquid > 0.05) thr *= 0.85;
+    const kap = T.kap(train.s - BOWLS[i]), fl = fillOf(b);
+    const a = train.v * train.v * Math.abs(kap) + 0.25 * Math.abs(dv / Math.max(dt, 1e-3)) * fl + 0.011 * train.v * train.v * fl;
+    let thr = A_SPILL * (1 - 0.2 * fl); if (b.liquid > 0.05) thr *= 0.8; if (task && task.sauce && b.liquid > 0.05) thr *= 0.85;
     const r = a / thr;
     b.wob = clamp((r - 0.6) / 0.4, 0, 1); b.warn = clamp((r - 0.75) / 0.25, 0, 1);
     if (r > 0.8) warn = true;
@@ -973,7 +1071,7 @@ function update(dt) {
       if (p.bi != null) {
         const b = train.bowls[p.bi];
         if (p.liq) { b.liqTarget = 1; if (p.last) b.pending = 0; }
-        else { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * 3.8; b.items.push({ t: p.t, sd: p.sd, rot: p.rot, x: Math.cos(a) * d, y: Math.sin(a) * d }); if (p.last) b.pending = 0; }
+        else { const a = Math.random() * TAU, d = Math.sqrt(Math.random()) * 4.9; b.items.push({ t: p.t, sd: p.sd, rot: p.rot, x: Math.cos(a) * d, y: Math.sin(a) * d }); if (p.last) b.pending = 0; }
       } else if (p.plate) {
         const o = p.plate; o.items.push(p.liq ? { liq: p.t, x: p.tx - o.x, y: p.ty - o.y, r: 1.4 + Math.random() } : { t: p.t, sd: p.sd, rot: p.rot, x: p.tx - o.x, y: p.ty - o.y });
         if (o.items.length > 40) o.items.splice(0, o.items.length - 40);
@@ -1056,7 +1154,7 @@ function render() {
 let last = 0;
 function frame(ts) {
   const dt = Math.min(0.05, last ? (ts - last) / 1000 : 0.016); last = ts;
-  if (world) { update(dt); use3D ? G3.render() : render(); }
+  if (world) { update(dt); sound.update(dt); use3D ? G3.render() : render(); }
   requestAnimationFrame(frame);
 }
 
@@ -1071,7 +1169,7 @@ $('mFree').onclick = () => { mode = 'free'; deliveries = 0; resetBowls(); setLev
 $('mLic').onclick = () => startLicense();
 $('mNew').onclick = () => newWorld();
 $('mSpring').checked = spring;
-$('mSpring').onchange = e => { spring = e.target.checked; localStorage.setItem('st_spring', spring ? '1' : '0'); };
+$('mSpring').onchange = e => setSpring(e.target.checked);
 
 // ---------------------------------------------------------------- Ergebnis & Führerschein
 function grade() { const s = lic.spills; return s === 0 ? 3 : s <= 3 ? 2 : 1; }
@@ -1523,6 +1621,12 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     lathe(bowl, [[0, 1.6], [3.5, 1.6], 'h', [3.7, 2.0], [5.0, 3.5], [6.0, 5.0], [6.35, 5.7], 'h', [6.45, 5.85], [6.2, 5.95], 'h', [6.0, 5.8], [5.2, 4.5], [4.2, 3.1], [3.3, 2.2], [0, 2.2]], 40, hex('#c3c8ce'));
     train3.bowl = upload(bowl);
     const cDisc = new MB(); disc(cDisc, 1, 0, 32); train3.cdisc = upload(cDisc);
+    // gewölbter Haufen (Einheitsradius, Höhe 1), Textur von oben projiziert
+    const dome = new MB(), RS = 8, SG = 32;
+    for (let j = 0; j <= RS; j++) { const t = j / RS, r = Math.cos(t * Math.PI / 2), z = Math.sin(t * Math.PI / 2);
+      for (let i = 0; i <= SG; i++) { const a = i / SG * TAU, c = Math.cos(a), sn = Math.sin(a), nl = Math.hypot(r, z * 0.6) || 1; dome.vert(r * c, r * sn, z, r * c / nl, r * sn / nl, z * 0.6 / nl + 0.4, WHITE, 0.5 + r * c / 2, 0.5 + r * sn / 2); } }
+    for (let j = 0; j < RS; j++) for (let i = 0; i < SG; i++) { const a = j * (SG + 1) + i, b = a + SG + 1; dome.quad(a, a + 1, b + 1, b); }
+    train3.dome = upload(dome);
     const link = new MB(); box(link, 0, -1.45, 0, 1, 1.45, 1, W); train3.link = upload(link);
   }
   const bowlInner = z => { const P = [[3.3, 2.2], [4.2, 3.1], [5.2, 4.5], [6.0, 5.8]]; if (z <= P[0][1]) return P[0][0]; for (let i = 0; i < 3; i++) if (z <= P[i + 1][1]) return P[i][0] + (P[i + 1][0] - P[i][0]) * (z - P[i][1]) / (P[i + 1][1] - P[i][1]); return 6; };
@@ -1781,10 +1885,14 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
       const Mb = M4.mul(M, M4.trs(jx, 0, 0));
       list.push({ m: train3.bowl, M: Mb, spec: 1.1, shine: 70, tint: b.warn > 0.01 ? [1, 1 - 0.35 * b.warn, 1 - 0.55 * b.warn] : WHITE });
       if (b.liquid > 0.01 || b.items.length) {
-        const liq = b.liquid > 0.01, z = liq ? 2.2 + Math.min(1, b.liquid) * 2.8 : 3.2, R = bowlInner(z) - 0.05;
+        const liq = b.liquid > 0.01, fl = fillOf(b), z = liq ? 2.2 + Math.min(1, b.liquid) * 3.3 : 3.3 + 1.9 * fl, R = bowlInner(z) - 0.05;
         const slot = S.bowlTex[i], key = (liq ? 'L' + b.liqColor : 'I') + b.items.length + ':' + (b.items[0] ? b.items[0].t : '');
-        const tx = contentTex(slot, 128, 6, key, g => { if (liq) { circ(g, 0, 0, 6); fillC(g, b.liqColor); circ(g, -2, -2, 2.2); fillC(g, 'rgba(255,255,255,.22)'); } for (const it of b.items) drawItem(g, it.t, it.x, it.y, it.rot, it.sd); });
-        list.push({ m: train3.cdisc, M: M4.mul(Mb, M4.trs(0, 0, z, 0, liq ? R : 6)), tex: tx, spec: liq ? 0.8 : 0.2, shine: liq ? 60 : 16, cast: false });
+        const tx = contentTex(slot, 256, 6, key, g => { if (liq) { circ(g, 0, 0, 6); fillC(g, b.liqColor); circ(g, -2, -2, 2.2); fillC(g, 'rgba(255,255,255,.22)'); } for (const it of b.items) drawItem(g, it.t, it.x, it.y, it.rot, it.sd); });
+        // Wackeln: Inhalt kippt und hüpft leicht, wenn es zu schnell wird
+        const w = b.wob || 0, tilt = w * 0.09 * Math.sin(t * 23 + i * 1.7), hop = w * 0.35 * Math.abs(Math.sin(t * 31 + i));
+        const Mc = M4.mul(Mb, M4.mul(M4.trs(0, 0, z + hop, 0), M4.mul(M4.rotX(tilt), M4.rotY(w * 0.07 * Math.cos(t * 19 + i)))));
+        if (liq) list.push({ m: train3.cdisc, M: M4.mul(Mc, M4.trs(0, 0, 0, 0, R)), tex: tx, spec: 0.8, shine: 60, cast: false });
+        else list.push({ m: train3.dome, M: M4.mul(Mc, [R, 0, 0, 0, 0, R, 0, 0, 0, 0, 0.5 + 1.4 * fl, 0, 0, 0, 0, 1]), tex: tx, spec: 0.2, shine: 16, cast: false });
       }
     });
     return list;
@@ -1906,5 +2014,5 @@ addEventListener('orientationchange', () => setTimeout(layout, 200));
 layout(); newWorld(); drawLever(); updateCard();
 (document.fonts && document.fonts.load ? Promise.all([document.fonts.load('700 20px Fredoka'), document.fonts.load('600 20px Fredoka'), document.fonts.load('400 20px Nunito'), document.fonts.load('700 20px Nunito')]) : Promise.resolve()).catch(() => { }).then(() => { staticDirty = true; });
 requestAnimationFrame(frame);
-window.__st = { G3: () => G3, get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
+window.__st = { G3: () => G3, sound, dbgLoad: load, get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
 })();
