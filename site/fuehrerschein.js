@@ -1172,7 +1172,22 @@ document.querySelectorAll('[data-theme]').forEach(b => b.addEventListener('click
   themeChoice = b.dataset.theme; document.querySelectorAll('[data-theme]').forEach(x => x.classList.toggle('on', x === b)); newWorld();
 }));
 $('mFree').onclick = () => { mode = 'free'; deliveries = 0; resetBowls(); setLever(0); train.v = 0; hideMenu(); updateCard(); toast('🚂 Freie Fahrt: Viel Spaß!'); };
-$('mLic').onclick = () => startLicense();
+// Vor der Prüfung den Namen abfragen (wird gemerkt und steht später auf dem Führerschein)
+function askName() {
+  const n = $('nName'); try { n.value = $('rName').value || localStorage.getItem('st_name') || ''; } catch (e) {}
+  $('nameOv').hidden = false; menu.hidden = true; setTimeout(() => n.focus(), 50);
+}
+function nameGo() {
+  const n = $('nName'), v = n.value.trim().slice(0, 28);
+  if (!v) { n.focus(); n.style.borderColor = '#d62839'; return; }
+  n.style.borderColor = ''; $('rName').value = v; try { localStorage.setItem('st_name', v); } catch (e) {}
+  $('nameOv').hidden = true; startLicense();
+}
+$('nGo').onclick = nameGo;
+$('nName').addEventListener('keydown', e => { if (e.key === 'Enter') nameGo(); });
+$('nBack').onclick = () => { $('nameOv').hidden = true; openMenu(); };
+try { $('rName').value = localStorage.getItem('st_name') || ''; } catch (e) {}
+$('mLic').onclick = askName;
 $('mNew').onclick = () => newWorld();
 
 // ---------------------------------------------------------------- Ergebnis & Führerschein
@@ -1189,7 +1204,7 @@ function finishLicense() {
 }
 let prevT = 0;
 function preview() { clearTimeout(prevT); prevT = setTimeout(() => { const c = drawCertificate(); $('rPrev').src = c.toDataURL('image/jpeg', 0.8); }, 150); }
-$('rName').addEventListener('input', preview);
+$('rName').addEventListener('input', () => { preview(); try { localStorage.setItem('st_name', $('rName').value.trim()); } catch (e) {} });
 $('rPdf').onclick = async () => {
   const c = drawCertificate(), blob = await makePdf(c), a = document.createElement('a');
   a.href = URL.createObjectURL(blob); a.download = 'SnackTrain-Fuehrerschein.pdf'; document.body.appendChild(a); a.click(); a.remove();

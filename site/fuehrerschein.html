@@ -72,8 +72,8 @@ label.sw{display:flex;align-items:center;cursor:pointer}label.sw input{width:18p
 .stats{display:flex;justify-content:center;margin:0 0 12px}.stats div{background:#fff;border:2px solid #e7e2d8;border-radius:14px;padding:6px 14px;margin:0 5px}
 .stats b{display:block;font:700 22px 'Fredoka',sans-serif}.stats small{color:#5d6478}
 #rClass{font-weight:700;margin-bottom:10px}
-#rName{width:100%;max-width:340px;font:600 17px 'Nunito',sans-serif;padding:10px 12px;border:2px solid #e7e2d8;border-radius:12px;text-align:center;-webkit-user-select:text;user-select:text}
-#rName:focus{outline:none;border-color:#e9b949}
+#rName,#nName{width:100%;max-width:340px;font:600 17px 'Nunito',sans-serif;padding:10px 12px;border:2px solid #e7e2d8;border-radius:12px;text-align:center;-webkit-user-select:text;user-select:text}
+#rName:focus,#nName:focus{outline:none;border-color:#e9b949}
 #rPrev{display:block;width:150px;margin:12px auto;border-radius:6px;box-shadow:0 4px 14px rgba(0,0,0,.25);background:#fff}
 .btns{display:flex;flex-wrap:wrap;justify-content:center}
 .btns button{margin:4px;border:0;border-radius:13px;padding:10px 14px;font:600 15px 'Fredoka',sans-serif;cursor:pointer;background:#f1ece2;color:#1d2433}
@@ -100,6 +100,13 @@ label.sw{display:flex;align-items:center;cursor:pointer}label.sw input{width:18p
 </div>
 <div class="row2"><button class="link" id="mNew">🍽️ Tisch neu decken</button></div>
 <p class="help">Hebel nach oben: vorwärts · nach unten: rückwärts · Tastatur: ↑ ↓ und Leertaste für Halt</p>
+</div></div>
+
+<div id="nameOv" class="ov" hidden><div class="box">
+<h1>Wie heißt du? 🎓</h1>
+<p class="sub">Dein Name kommt auf den Führerschein.</p>
+<input id="nName" maxlength="28" placeholder="Dein Name" autocomplete="off" enterkeyhint="go">
+<div class="btns" style="margin-top:14px"><button class="pri" id="nGo">🚂 Prüfung starten</button><button id="nBack">Zurück</button></div>
 </div></div>
 
 <div id="result" class="ov" hidden><div class="box">
