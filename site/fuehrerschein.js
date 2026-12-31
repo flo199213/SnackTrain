@@ -1683,10 +1683,17 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     // Gleitklotz auf der Schiene (trägt zwei Ösen)
     const gb = new MB(); prism(gb, (() => { const q = []; for (let k = 0; k <= 8; k++) { const a = -Math.PI / 2 + k / 8 * Math.PI; q.push([2.1 + Math.cos(a) * 1.3, Math.sin(a) * 1.3]); } for (let k = 0; k <= 8; k++) { const a = Math.PI / 2 + k / 8 * Math.PI; q.push([-2.1 + Math.cos(a) * 1.3, Math.sin(a) * 1.3]); } return q; })(), 0, 1.35, W);
     train3.block = upload(gb);
-    // Öse an der Lok (für die Kupplung zum ersten Wagen)
-    const l1 = new MB(); cyl(l1, 1.0, 1.35, 2.15, W, 16); box(l1, -0.2, -0.8, 1.4, 2.2, 0.8, 2.1, W);
-    l1.at(M4.trs(0, 0, 2.15)); lathe(l1, [[0, 0], [0.7, 0], 'h', [0.7, 0], [0.7, 0.08], 'h', [0.7, 0.08], [0, 0.08]], 14, SIL); lathe(l1, [[0, 0.08], [0.5, 0.08], 'h', [0.5, 0.08], [0.5, 0.42], 'h', [0.5, 0.42], [0, 0.42]], 6, SIL); lathe(l1, [[0.42, 0.42], [0.4, 0.65], [0.28, 0.86], [0, 0.94]], 12, SIL);
-    train3.lug1 = upload(l1);
+    // Kupplung Lok–Wagen (nach Foto): schwarze Magnetkupplung der Lok, weißes Kupplungsklötzchen mit Schraube
+    const ax = (mb, x0, x1, r, col, seg) => { mb.at(M4.mul(M4.trs(x0, 0, 0), M4.rotY(Math.PI / 2))); cyl(mb, r, 0, x1 - x0, col, seg || 14); mb.at(M4.I()); };
+    const mag = new MB(), BLK = hex('#1c1c1f');
+    mag.at(M4.trs(0, 0, 0.9)); ax(mag, -0.55, 0, 0.22, BLK, 8); mag.at(M4.I());
+    ellip(mag, -0.65, 0, 0.9, 0.32, 0.32, 0.32, hex('#b9bec5'), null, 10, 6);
+    { const m0 = M4.trs(0, 0, 0.9); mag.at(M4.mul(m0, M4.mul(M4.trs(-1.5, 0, 0), M4.rotY(Math.PI / 2)))); cyl(mag, 0.6, 0, 0.6, BLK, 18); mag.at(M4.I()); }
+    train3.mag = upload(mag);
+    const cpl = new MB();
+    box(cpl, -0.6, -0.55, 0.35, 0.6, -0.12, 1.45, W); box(cpl, -0.6, 0.12, 0.35, 0.6, 0.55, 1.45, W); box(cpl, -0.6, -0.12, 0.35, -0.1, 0.12, 1.45, W);
+    { mag.at(M4.I()); const m = M4.mul(M4.trs(-1.05, 0, 0.9), M4.rotY(Math.PI / 2)); cpl.at(m); cyl(cpl, 0.14, 0, 0.45, hex('#c9ced6'), 8); cpl.at(M4.I()); }
+    train3.cpl = upload(cpl);
     const bowl = new MB();
     // Halbkugel mit kleinem flachem Boden, Rand mit Wulst
     { const P = [[0, BOWL_ZB], [1.8, BOWL_ZB], 'h'];
@@ -1948,10 +1955,12 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     const lug = (p, d) => [p.x + Math.cos(p.a) * d, p.y + Math.sin(p.a) * d];
     const block = (a, b) => { const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; list.push({ m: train3.block, M: M4.trs(mx, my, TRACK_H, Math.atan2(b[1] - a[1], b[0] - a[0])), spec: 0.2, shine: 16 }); };
     for (let i = 0; i < poses.length - 1; i++) block(lug(poses[i], -LUG), lug(poses[i + 1], LUG));
-    // Lok–Wagen: kurzer Gleitklotz auf der Strecke, Öse der Lok darauf (folgt der Kurve)
-    { const sc = s - (32.6 + BOWLS[0] - LUG) / 2, pc = T.pos(sc), ac = T.ang(sc), sl = s - 33.6, pl = T.pos(sl);
-      list.push({ m: train3.block, M: M4.trs(pc.x, pc.y, TRACK_H, ac, 0.6, 1, 1), spec: 0.2, shine: 16 });
-      list.push({ m: train3.lug1, M: M4.trs(pl.x, pl.y, TRACK_H, T.ang(sl)), spec: 0.3, shine: 30 }); }
+    // Lok–Wagen (nach Foto): Magnetkupplung der Lok, weißes Klötzchen mit Schraube, Gleitklotz unter der Öse des ersten Wagens
+    { const at = (d, m, o) => { const q = T.pos(s - d); list.push(Object.assign({ m, M: M4.trs(q.x, q.y, TRACK_H, T.ang(s - d)) }, o)); };
+      at(32.6, train3.mag, { spec: 0.5, shine: 40 });
+      at(34.75, train3.cpl, { spec: 0.25, shine: 20 });
+      const sb = s - (BOWLS[0] - LUG) - 0.9, qb = T.pos(sb);
+      list.push({ m: train3.block, M: M4.trs(qb.x, qb.y, TRACK_H, T.ang(sb), 0.45, 1, 1), spec: 0.2, shine: 16 }); }
     poses.forEach((p, i) => {
       const b = train.bowls[i], jx = b.wob ? Math.sin(t * 38 + i) * 0.25 * b.wob : 0;
       const M = M4.trs(p.x, p.y, TRACK_H, p.a);
