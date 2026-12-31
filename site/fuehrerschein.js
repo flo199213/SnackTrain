@@ -1302,6 +1302,7 @@ async function makePdf(canvas) {
 // Kamera schräg von oben, leicht seitlich. Weltkoordinaten wie oben (cm), z zeigt nach oben, Tischplatte bei z = 0.
 let use3D = false, G3 = null;
 const TRACK_H = 1.2, FLOOR_Z = -74;
+const BOWL_RO = 6.0, BOWL_RI = 5.85, BOWL_ZC = 7.3;   // Schale: Kugelradius außen/innen, Mittelpunkt = Randhöhe
 const hex = c => { c = c.replace('#', ''); if (c.length === 3) c = c.split('').map(x => x + x).join(''); const n = parseInt(c, 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 const M4 = {
   I: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
@@ -1395,6 +1396,63 @@ function loft(mb, S, K, sec, colFn) {
   for (const [i, nx] of [[0, -1], [S, 1]]) { let cx = 0, cy = 0, cz = 0; P[i].forEach(p => { cx += p[0] / K; cy += p[1] / K; cz += p[2] / K; }); const c = mb.vert(cx, cy, cz, nx, 0, 0, colFn([cx, cy, cz], [nx, 0, 0], i / S)); const k0 = P[i].map(p => mb.vert(p[0], p[1], p[2], nx, 0, 0, colFn(p, [nx, 0, 0], i / S))); for (let k = 0; k < K; k++) mb.tri(c, k0[k], k0[(k + 1) % K]); }
 }
 const sp = (v, e) => Math.sign(v) * Math.pow(Math.abs(v), e);
+
+// ---------------------------------------------------------------- Zutaten als einzelne 3D-Stücke
+// Jedes Stück liegt um den Ursprung; die Schalen werden daraus randvoll aufgehäuft.
+const PIECE = {
+  kaese: { v: [['#f7cf52']], f(m, c) { box(m, -1.5, -1.0, -0.45, 1.5, 1.0, 0.45, hex(c[0])); box(m, -1.5, -1.0, 0.3, 1.5, -0.7, 0.46, hex('#e3a83a')); } },
+  kartoffel: { v: [['#d9b26a'], ['#e2bf7a'], ['#cfa45c']], f(m, c) { ellip(m, 0, 0, 0, 1.35, 1.0, 0.85, hex(c[0]), null, 10, 6); } },
+  pilz: { v: [['#efe4d0']], f(m, c) { ellip(m, 0, 0, 0.25, 1.05, 1.05, 0.55, hex(c[0]), null, 10, 5); m.at(M4.mul(m.m, M4.I())); cyl(m, 0.42, -0.65, 0.2, hex('#f7f1e6'), 8); } },
+  gurke: { v: [['#86ad4a']], f(m, c) { lathe(m, [[0, -0.18], [0.9, -0.18], 'h', [0.9, -0.18], [0.9, 0.18], 'h', [0.9, 0.18], [0.62, 0.18], 'h', [0.62, 0.18], [0, 0.18]], 12, null, (r, z) => r > 0.7 ? hex('#4f7a26') : hex(c[0])); } },
+  paprika: { v: [['#e23b2f'], ['#f2c12e'], ['#4c9a3a']], f(m, c) { box(m, -1.2, -0.32, -0.18, 1.2, 0.32, 0.18, hex(c[0])); } },
+  mais: { v: [['#f4c430'], ['#f7d04a']], f(m, c) { ellip(m, 0, 0, 0, 0.55, 0.42, 0.36, hex(c[0]), null, 7, 4); } },
+  zwiebel: { v: [['#f3eee2'], ['#ece4d4']], f(m, c) { ellip(m, 0, 0, 0, 0.72, 0.72, 0.66, hex(c[0]), null, 9, 6); } },
+  tomate: { v: [['#e0392f'], ['#d32f27']], f(m, c) { ellip(m, 0, 0, 0, 1.0, 1.0, 0.85, hex(c[0]), null, 10, 6); ellip(m, 0, 0, 0.8, 0.28, 0.28, 0.12, hex('#3f7f2a'), null, 6, 3); } },
+  gummi: { v: [['#e63946'], ['#f4a300'], ['#f9d423'], ['#2f9e5b'], ['#f1f1f1']], f(m, c) { const k = hex(c[0]); ellip(m, 0, 0.25, 0, 0.62, 0.72, 0.42, k, null, 8, 5); ellip(m, 0, -0.62, 0.05, 0.46, 0.42, 0.38, k, null, 8, 5); for (const x of [-0.32, 0.32]) ellip(m, x, -0.92, 0.25, 0.16, 0.14, 0.14, k, null, 5, 3); } },
+  schoko: { v: [['#5a3420'], ['#4a2a18']], f(m, c) { box(m, -0.85, -0.85, -0.3, 0.85, 0.85, 0.3, hex(c[0])); box(m, -0.7, -0.7, 0.3, 0.7, 0.7, 0.4, hex('#6a3e26')); } },
+  marsh: { v: [['#fbf7f2'], ['#f9d3df']], f(m, c) { lathe(m, [[0, -0.55], [0.8, -0.55], [0.86, -0.45], 'h', [0.86, -0.45], [0.86, 0.45], [0.8, 0.55], 'h', [0.8, 0.55], [0, 0.55]], 12, hex(c[0])); } },
+  erdbeere: { v: [['#e3263a'], ['#d81f33']], f(m, c) { lathe(m, [[0, -0.95], [0.45, -0.7], [0.85, -0.05], [0.8, 0.45], 'h', [0.8, 0.45], [0, 0.6]], 10, hex(c[0])); ellip(m, 0, 0, 0.62, 0.55, 0.55, 0.12, hex('#3f8f2a'), null, 7, 3); } },
+  streusel: { v: [['#e63946'], ['#f9d423'], ['#2d6cdf'], ['#2f9e5b'], ['#ffffff'], ['#f472b6']], f(m, c) { m.at(M4.mul(m.m, M4.rotY(Math.PI / 2))); cyl(m, 0.22, -0.65, 0.65, hex(c[0]), 6); } },
+  keks: { v: [['#d49a52'], ['#cc9049']], f(m, c) { lathe(m, [[0, -0.22], [1.35, -0.22], [1.45, -0.1], 'h', [1.45, -0.1], [1.45, 0.1], [1.35, 0.22], 'h', [1.35, 0.22], [0, 0.22]], 14, hex(c[0])); for (const [x, y] of [[-0.5, 0.3], [0.45, -0.4], [0.2, 0.6], [-0.3, -0.6]]) ellip(m, x, y, 0.22, 0.18, 0.18, 0.09, hex('#4a2a18'), null, 5, 3); } },
+  popcorn: { v: [['#fbf3dc'], ['#f7ead0']], f(m, c) { const k = hex(c[0]); ellip(m, 0, 0, 0, 0.6, 0.55, 0.5, k, null, 7, 4); ellip(m, 0.45, 0.2, 0.15, 0.42, 0.4, 0.38, k, null, 6, 4); ellip(m, -0.3, 0.4, 0.2, 0.4, 0.38, 0.36, k, null, 6, 4); ellip(m, 0.05, -0.45, 0.18, 0.38, 0.36, 0.34, hex('#f0d9a8'), null, 6, 4); } },
+  banane: { v: [['#f6e7a6']], f(m, c) { lathe(m, [[0, -0.2], [0.95, -0.2], 'h', [0.95, -0.2], [0.95, 0.2], 'h', [0.95, 0.2], [0, 0.2]], 12, null, (r, z) => r > 0.85 ? hex('#efd27a') : hex(c[0])); } },
+};
+const pieceCache = {};
+function pieceMesh(ing, vi) {
+  const key = ing + vi; if (pieceCache[key]) return pieceCache[key];
+  const P = PIECE[ing] || PIECE.kartoffel, m = new MB(); P.f(m, P.v[vi % P.v.length]);
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (let i = 0; i < m.v.length; i += 11) { x0 = Math.min(x0, m.v[i]); x1 = Math.max(x1, m.v[i]); y0 = Math.min(y0, m.v[i + 1]); y1 = Math.max(y1, m.v[i + 1]); z0 = Math.min(z0, m.v[i + 2]); z1 = Math.max(z1, m.v[i + 2]); }
+  return pieceCache[key] = { m, w: x1 - x0, d: y1 - y0, h: z1 - z0 };
+}
+function appendT(dst, src, M) {
+  const b = dst.n;
+  for (let i = 0; i < src.v.length; i += 11) {
+    const v = src.v, p = M4.pt(M, v[i], v[i + 1], v[i + 2]), d = M4.dir(M, v[i + 3], v[i + 4], v[i + 5]);
+    dst.v.push(p[0], p[1], p[2], d[0], d[1], d[2], v[i + 6], v[i + 7], v[i + 8], 0, 0);
+  }
+  for (const k of src.i) dst.i.push(b + k);
+}
+// Haufen aus Stücken: rad(z) = Innenradius der Schale, zb = Boden, zTop = Füllhöhe am Rand, heap = Kuppe
+function pileMB(dst, base, ing, rad, zb, zTop, heap, seed) {
+  const rnd = mulberry32(seed | 0), P = PIECE[ing] || PIECE.kartoffel, nv = P.v.length;
+  const s0 = pieceMesh(ing, 0), foot = Math.max(0.5, Math.sqrt(s0.w * s0.d) * 0.78), th = Math.max(0.35, Math.min(s0.h, s0.w, s0.d));
+  const R0 = rad(zTop), surf = r => zTop + heap * (1 - Math.min(1, (r / R0) ** 2));
+  let count = 0;
+  for (let L = 0; L < 3 && count < 700; L++) {
+    const dz = L * th * 0.85;
+    for (let gx = -R0; gx <= R0; gx += foot) for (let gy = -R0; gy <= R0; gy += foot * 0.87) {
+      const x = gx + (rnd() - 0.5) * foot * 0.9 + (L % 2) * foot * 0.5, y = gy + (rnd() - 0.5) * foot * 0.9, r = Math.hypot(x, y);
+      const z = surf(r) - dz - th * 0.25 + (rnd() - 0.5) * th * 0.3;
+      if (z < zb + th * 0.4) continue;
+      const lim = rad(Math.min(z, zTop)) - foot * 0.45; if (r > lim) continue;
+      const M = M4.mul(base, M4.mul(M4.trs(x, y, z, rnd() * TAU), M4.mul(M4.rotX((rnd() - 0.5) * 0.9), M4.rotY((rnd() - 0.5) * 0.9))));
+      const pm = pieceMesh(ing, Math.floor(rnd() * nv)).m; if (dst.n + pm.n > 65000) return count;
+      appendT(dst, pm, M); count++;
+    }
+  }
+  return count;
+}
 
 function initGL() {
   const c3 = $('cv3');
@@ -1580,6 +1638,8 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     const base = new MB(), W = hex('#f5f5f2');
     box(base, -2.8, -1.8, 0.05, 2.8, 1.8, 0.6, UNDER);
     lathe(base, [[0, 0.6], [7.3, 0.6], 'h', [7.3, 0.6], [7.3, 1.45], [7.15, 1.6], 'h', [7.15, 1.6], [0, 1.6]], 36, W);
+    // Haltering, in dem die Schale sitzt
+    lathe(base, [[4.6, 1.6], [6.7, 1.6], 'h', [6.7, 1.6], [6.7, 3.9], [6.5, 4.35], [6.1, 4.55], 'h', [6.1, 4.55], [5.15, 4.55]], 40, W);
     box(base, -9.6, -1.6, 0.6, 9.6, 1.6, 1.7, W);
     for (const x of [-9.6, 9.6]) { base.at(M4.trs(x, 0, 0)); cyl(base, 1.6, 0.6, 1.7, W, 14); base.at(M4.I()); }
     train3.base = upload(base);
@@ -1587,18 +1647,20 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     for (const x of [-8.6, 8.6]) { nut.at(M4.trs(x, 0, 1.7)); lathe(nut, [[0, 0], [0.95, 0], 'h', [0.95, 0], [0.95, 0.45], 'h', [0.95, 0.45], [0, 0.45]], 6, SIL); lathe(nut, [[0.7, 0.45], [0.68, 0.75], [0.45, 1.05], [0, 1.15]], 12, SIL); }
     train3.nut = upload(nut);
     const bowl = new MB();
-    lathe(bowl, [[0, 1.6], [3.5, 1.6], 'h', [3.7, 2.0], [5.0, 3.5], [6.0, 5.0], [6.35, 5.7], 'h', [6.45, 5.85], [6.2, 5.95], 'h', [6.0, 5.8], [5.2, 4.5], [4.2, 3.1], [3.3, 2.2], [0, 2.2]], 40, hex('#c3c8ce'));
+    // Halbkugel mit kleinem flachem Boden, Rand mit Wulst
+    { const P = [[0, 1.6], [BOWL_RO * Math.sin(Math.acos((BOWL_ZC - 1.6) / BOWL_RO)), 1.6], 'h'];
+      const a0 = Math.acos((BOWL_ZC - 1.6) / BOWL_RO);
+      for (let i = 0; i <= 12; i++) { const a = a0 + (Math.PI / 2 - a0) * i / 12; P.push([BOWL_RO * Math.sin(a), BOWL_ZC - BOWL_RO * Math.cos(a)]); }
+      P.push('h', [BOWL_RO + 0.2, BOWL_ZC + 0.1], [BOWL_RO + 0.12, BOWL_ZC + 0.26], [BOWL_RI, BOWL_ZC + 0.12], 'h');
+      const a1 = Math.acos((BOWL_ZC - 1.75) / BOWL_RI);
+      for (let i = 0; i <= 12; i++) { const a = Math.PI / 2 - (Math.PI / 2 - a1) * i / 12; P.push([BOWL_RI * Math.sin(a), BOWL_ZC - BOWL_RI * Math.cos(a)]); }
+      P.push('h', [0, 1.75]);
+      lathe(bowl, P, 44, hex('#c3c8ce')); }
     train3.bowl = upload(bowl);
     const cDisc = new MB(); disc(cDisc, 1, 0, 32); train3.cdisc = upload(cDisc);
-    // gewölbter Haufen (Einheitsradius, Höhe 1), Textur von oben projiziert
-    const dome = new MB(), RS = 8, SG = 32;
-    for (let j = 0; j <= RS; j++) { const t = j / RS, r = Math.cos(t * Math.PI / 2), z = Math.sin(t * Math.PI / 2);
-      for (let i = 0; i <= SG; i++) { const a = i / SG * TAU, c = Math.cos(a), sn = Math.sin(a), nl = Math.hypot(r, z * 0.6) || 1; dome.vert(r * c, r * sn, z, r * c / nl, r * sn / nl, z * 0.6 / nl + 0.4, WHITE, 0.5 + r * c / 2, 0.5 + r * sn / 2); } }
-    for (let j = 0; j < RS; j++) for (let i = 0; i < SG; i++) { const a = j * (SG + 1) + i, b = a + SG + 1; dome.quad(a, a + 1, b + 1, b); }
-    train3.dome = upload(dome);
     const link = new MB(); box(link, 0, -1.45, 0, 1, 1.45, 1, W); train3.link = upload(link);
   }
-  const bowlInner = z => { const P = [[3.3, 2.2], [4.2, 3.1], [5.2, 4.5], [6.0, 5.8]]; if (z <= P[0][1]) return P[0][0]; for (let i = 0; i < 3; i++) if (z <= P[i + 1][1]) return P[i][0] + (P[i + 1][0] - P[i][0]) * (z - P[i][1]) / (P[i + 1][1] - P[i][1]); return 6; };
+  const bowlInner = z => Math.sqrt(Math.max(0.5, BOWL_RI * BOWL_RI - (BOWL_ZC - Math.min(BOWL_ZC, z)) ** 2));
 
   // Fußboden-Textur (kachelbar)
   const floorTex = (() => {
@@ -1612,6 +1674,7 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
   let S = null;
   function freeScene() {
     if (!S) return;
+    S.bowlTex.forEach(b => freeMesh(b.pile));
     S.meshes.forEach(d => freeMesh(d.m));
     S.textures.forEach(t => gl.deleteTexture(t));
     S = null;
@@ -1649,7 +1712,7 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     const mo = { matte: { spec: 0.06, shine: 8 }, satin: { spec: 0.35, shine: 28 }, metal: { spec: 0.9, shine: 60 }, glass: { spec: 1.0, shine: 90, alpha: 0.28, cast: false }, water: { spec: 0.6, shine: 60, alpha: 0.3, cast: false } };
     for (const k in mats) mats[k].done().forEach(m => meshes.push(Object.assign({ m }, mo[k])));
     // Inhalte der Schalen des Zugs
-    const bowlTex = train.bowls.map(() => ({ t: null, key: '' }));
+    const bowlTex = train.bowls.map(() => ({ t: null, key: '', pile: null, pkey: '' }));
     S = { meshes, textures, dyn, bowlTex };
     computeBB();
   }
@@ -1719,15 +1782,15 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
       }
       case 'cbowl': {
         const m = at(mats.satin.get()); lathe(m, [[0, 0], [3.2, 0], 'h', [3.2, 0], [3.4, 0.5], [5.6, 2.3], [o.r, 4.3], 'h', [o.r, 4.3], [o.r - 0.3, 4.5], 'h', [o.r - 0.4, 4.4], [5.3, 2.6], [3.0, 0.8], 'h', [3.0, 0.8], [0, 0.8]], 36, C(o.col));
-        const t = T2(256, 5.4, g => { circ(g, 0, 0, 5.4); fillC(g, o.col); const gr = g.createRadialGradient(0, 0, 1, 0, 0, 5.4); gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,.18)'); circ(g, 0, 0, 5.4); fillC(g, gr); for (const f of o.fill) drawItem(g, o.ing, f.x, f.y, f.r, f.sd); });
-        const d = new MB(); at(d); disc(d, 5.35, 2.6, 36); add(d, { tex: t, spec: 0.2, shine: 20, cast: false });
-        o.h3 = 4.5; break;
+        // randvoll mit einzelnen Stücken, leicht gehäuft
+        const rad = z => z <= 0.8 ? 3.0 : z <= 2.6 ? 3.0 + 2.3 * (z - 0.8) / 1.8 : 5.3 + 0.8 * Math.min(1, (z - 2.6) / 1.8);
+        const pm = new MB(); pileMB(pm, M4.trs(o.x, o.y, 0, o.rot || 0), o.ing, rad, 0.8, 4.3, 1.6, Math.round(o.x * 7 + o.y * 13)); add(pm, { spec: 0.18, shine: 18 });
+        o.h3 = 5.6; break;
       }
       case 'pot': {
         const m = at(mats.satin.get()); lathe(m, [[0, 0], [4, 0], 'h', [4, 0], [4.3, 0.6], [6.6, 3], [o.r, 5], 'h', [o.r, 5], [o.r - 0.35, 5.2], 'h', [o.r - 0.5, 5.1], [6.2, 3.2], [3.8, 0.8], 'h', [3.8, 0.8], [0, 0.8]], 36, C('#f4f1ea'));
-        const l = at(mats.satin.get()); lathe(l, [[0, 3.9], [6.15, 3.9], 'h', [6.15, 3.9], [0, 3.9]], 36, C(ING[o.ing].liquid));
-        const lc = at(mats.satin.get()); disc(lc, 6.15, 3.9, 36, C(ING[o.ing].liquid));
-        const h = atw(mats.metal.get(), 0, 0, 0); box(h, 1.5, -0.45, 4.6, 10.5, 0.45, 5.0, C('#cfd3da')); ellip(h, 1.2, 0, 4.1, 2, 2, 0.6, C('#cfd3da'));
+        const lc = at(mats.satin.get()); disc(lc, 6.42, 4.75, 40, C(ING[o.ing].liquid));
+        const h = atw(mats.metal.get(), 0, 0, 0); box(h, 1.5, -0.45, 5.0, 10.5, 0.45, 5.4, C('#cfd3da')); ellip(h, 1.2, 0, 4.6, 2, 2, 0.6, C('#cfd3da'));
         o.h3 = 5; break;
       }
       case 'cup': {
@@ -1854,14 +1917,17 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
       const Mb = M4.mul(M, M4.trs(jx, 0, 0));
       list.push({ m: train3.bowl, M: Mb, spec: 1.1, shine: 70, tint: b.warn > 0.01 ? [1, 1 - 0.35 * b.warn, 1 - 0.55 * b.warn] : WHITE });
       if (b.liquid > 0.01 || b.items.length) {
-        const liq = b.liquid > 0.01, fl = fillOf(b), z = liq ? 2.2 + Math.min(1, b.liquid) * 3.3 : 3.3 + 1.9 * fl, R = bowlInner(z) - 0.05;
-        const slot = S.bowlTex[i], key = (liq ? 'L' + b.liqColor : 'I') + b.items.length + ':' + (b.items[0] ? b.items[0].t : '');
-        const tx = contentTex(slot, 256, 6, key, g => { if (liq) { circ(g, 0, 0, 6); fillC(g, b.liqColor); circ(g, -2, -2, 2.2); fillC(g, 'rgba(255,255,255,.22)'); } for (const it of b.items) drawItem(g, it.t, it.x, it.y, it.rot, it.sd); });
+        const liq = b.liquid > 0.01, fl = fillOf(b), z = liq ? 2.0 + Math.min(1, b.liquid) * (BOWL_ZC - 2.45) : 2.6 + (BOWL_ZC - 0.25 - 2.6) * fl, R = bowlInner(z) - 0.04;
+        const slot = S.bowlTex[i];
+        const tx = liq ? contentTex(slot, 128, 6, 'L' + b.liqColor, g => { circ(g, 0, 0, 6); fillC(g, b.liqColor); circ(g, -2, -2, 2.2); fillC(g, 'rgba(255,255,255,.22)'); }) : null;
+        if (!liq) { const fk = Math.max(1, Math.round(fl * 10)), pk = b.ing + fk;
+          if (slot.pkey !== pk) { freeMesh(slot.pile); const mb = new MB(), f = fk / 10;
+            pileMB(mb, M4.I(), b.ing, bowlInner, 1.75, 2.4 + (BOWL_ZC - 0.1 - 2.4) * f, 0.4 + 1.9 * f, i * 977 + fk); slot.pile = upload(mb); slot.pkey = pk; } }
         // Wackeln: Inhalt kippt und hüpft leicht, wenn es zu schnell wird
         const w = b.wob || 0, tilt = w * 0.09 * Math.sin(t * 23 + i * 1.7), hop = w * 0.35 * Math.abs(Math.sin(t * 31 + i));
-        const Mc = M4.mul(Mb, M4.mul(M4.trs(0, 0, z + hop, 0), M4.mul(M4.rotX(tilt), M4.rotY(w * 0.07 * Math.cos(t * 19 + i)))));
-        if (liq) list.push({ m: train3.cdisc, M: M4.mul(Mc, M4.trs(0, 0, 0, 0, R)), tex: tx, spec: 0.8, shine: 60, cast: false });
-        else list.push({ m: train3.dome, M: M4.mul(Mc, [R, 0, 0, 0, 0, R, 0, 0, 0, 0, 0.5 + 1.4 * fl, 0, 0, 0, 0, 1]), tex: tx, spec: 0.2, shine: 16, cast: false });
+        const wob = M4.mul(M4.rotX(tilt), M4.rotY(w * 0.07 * Math.cos(t * 19 + i)));
+        if (liq) list.push({ m: train3.cdisc, M: M4.mul(Mb, M4.mul(M4.trs(0, 0, z + hop, 0), M4.mul(wob, M4.trs(0, 0, 0, 0, R)))), tex: tx, spec: 0.8, shine: 60, cast: false });
+        else list.push({ m: slot.pile, M: M4.mul(Mb, M4.mul(M4.trs(0, 0, hop + 1.75, 0), M4.mul(wob, M4.trs(0, 0, -1.75, 0)))), spec: 0.18, shine: 18 });
       }
     });
     return list;
@@ -1893,8 +1959,8 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     for (const c of crumbs) sp.push({ key: c.liq ? c.t : itemKey(c.t, c.sd), x: c.tx, y: c.ty, z: c.z3 || 0.06, rot: c.rot || 0, size: c.liq ? 3.4 : 3.6 });
     for (const p of particles) {
       const k = (p.age - p.delay) / p.dur; if (k < 0) continue;
-      let tx = p.tx, ty = p.ty, tz = 1; if (p.bi != null) { const b = bowlXY(p.bi); tx = b.x; ty = b.y; tz = TRACK_H + 4; } else if (p.plate) tz = 1.3; else if (p.crumb) tz = 0.1;
-      const e = Math.min(1, k), z0 = p.bi != null ? 4 : TRACK_H + 4;
+      let tx = p.tx, ty = p.ty, tz = 1; if (p.bi != null) { const b = bowlXY(p.bi); tx = b.x; ty = b.y; tz = TRACK_H + BOWL_ZC; } else if (p.plate) tz = 1.3; else if (p.crumb) tz = 0.1;
+      const e = Math.min(1, k), z0 = p.bi != null ? 4 : TRACK_H + BOWL_ZC;
       sp.push({ key: p.liq ? p.t : itemKey(p.t, p.sd), x: p.fx + (tx - p.fx) * e, y: p.fy + (ty - p.fy) * e, z: z0 + (tz - z0) * e + Math.sin(e * Math.PI) * p.h * 1.4, rot: (p.rot || 0) + e * 3, size: p.liq ? 3 : 3.6 });
     }
     const spm = sprites(sp);
@@ -1956,7 +2022,7 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
       tag(g, cx * d, (maxY + 11) * d, st.name, st.type === 'seat' ? st.def.c : null);
     }
     if (hold && !hold.sig) {
-      const p = bowlXY(hold.i), q = project(p.x, p.y, TRACK_H + 6), q2 = project(p.x + 8.5, p.y, TRACK_H + 6), r = Math.max(10, Math.hypot(q2.x - q.x, q2.y - q.y)) * d;
+      const p = bowlXY(hold.i), q = project(p.x, p.y, TRACK_H + BOWL_ZC), q2 = project(p.x + 8.5, p.y, TRACK_H + BOWL_ZC), r = Math.max(10, Math.hypot(q2.x - q.x, q2.y - q.y)) * d;
       g.beginPath(); g.arc(q.x * d, q.y * d, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, hold.t / HOLD)); g.strokeStyle = '#4ade80'; g.lineWidth = 4 * d; g.lineCap = 'round'; g.stroke(); g.lineCap = 'butt';
     }
     if (mode === 'license' && task && task.jobs) for (const j of task.jobs) {
