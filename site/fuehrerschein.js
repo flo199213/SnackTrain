@@ -346,9 +346,8 @@ function drawTrack(g, T) {
   g.strokeStyle = 'rgba(150,100,50,.18)'; g.lineWidth = 0.1;
   for (let i = 0; i < T.N; i += 2) { const s0 = i, len = 3 + rr2() * 9, off = (rr2() < 0.5 ? -1 : 1) * (1.5 + rr2() * 0.5); g.beginPath(); for (let k = 0; k < len; k++) { const j = (s0 + k) % T.N, a = T.A[j]; const x = T.X[j] - Math.sin(a) * off, y = T.Y[j] + Math.cos(a) * off; k ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); }
   // Stoßstellen der Holzschienen mit Verbinder
-  let s = 0; const pieces = [17, 20, 20, 14]; T.joints = [];
+  let s = 0; const pieces = [17, 20, 20, 14];
   while (s < T.L - 8) {
-    T.joints.push(s);
     const j = Math.round(s / T.step) % T.N, a = T.A[j], nx = -Math.sin(a), ny = Math.cos(a), x = T.X[j], y = T.Y[j];
     g.beginPath(); g.moveTo(x - nx * 2.2, y - ny * 2.2); g.lineTo(x + nx * 2.2, y + ny * 2.2); strokeC(g, '#9b7244', 0.22);
     const tx = Math.cos(a), ty = Math.sin(a);
@@ -689,7 +688,7 @@ function renderStatic() {
 
 // ---------------------------------------------------------------- Spielzustand
 const train = { s: 0, v: 0, bowls: [] };
-let mode = 'menu', leverVal = 0, leverLock = false, spring = localStorage.getItem('st_spring2') === '1';
+let mode = 'menu', leverVal = 0, leverLock = false, spring = true;   // Hebel federt immer auf 0 zurück (wie Sicherheitsmodus der App)
 let armed = false, particles = [], crumbs = [], hold = null, task = null, taskIdx = 0, lic = null, deliveries = 0, now = 0;
 function resetBowls() { train.bowls = BOWLS.map(() => ({ items: [], liquid: 0, liqTarget: 0, liqColor: '', ing: null, slosh: 0, wob: 0, warn: 0, pending: 0 })); }
 
@@ -774,12 +773,7 @@ let toastT = 0;
 function toast(html, ms) { toastEl.innerHTML = html; toastEl.classList.add('on'); toastT = now + (ms || 1800) / 1000; }
 const fmt = t => { t = Math.max(0, Math.floor(t)); return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
 
-function setSpring(on) {
-  spring = on; localStorage.setItem('st_spring2', on ? '1' : '0'); $('mSpring').checked = on;
-  if (!on) springAnim = false; else if (!drag) springAnim = true;
-  updateCard();
-}
-const cardBtns = () => `<button class="ib${spring ? ' on' : ''}" id="cSpring" title="Hebel federt auf 0 zurück: ${spring ? 'an' : 'aus'}">${spring ? '↩️' : '📌'}</button><button class="ib${sound.on ? ' on' : ''}" id="cSnd" title="Fahrgeräusch: ${sound.on ? 'an' : 'aus'}">${sound.on ? '🔊' : '🔇'}</button><button class="ib" id="cMenu" title="Menü">☰</button>`;
+const cardBtns = () => `<button class="ib${sound.on ? ' on' : ''}" id="cSnd" title="Fahrgeräusch: ${sound.on ? 'an' : 'aus'}">${sound.on ? '🔊' : '🔇'}</button><button class="ib" id="cMenu" title="Menü">☰</button>`;
 function cardHTML() {
   if (mode === 'free') {
     return `<div class="ch"><span class="pill">🚂 <span class="pt">Freie </span>Fahrt</span>${cardBtns()}</div>
@@ -800,7 +794,6 @@ function cardHTML() {
 function updateCard() {
   card.innerHTML = cardHTML(); card.hidden = !card.innerHTML;
   const m = $('cMenu'); if (m) m.onclick = openMenu;
-  const sp = $('cSpring'); if (sp) sp.onclick = () => { setSpring(!spring); toast(spring ? '↩️ Hebel federt auf 0 zurück' : '📌 Hebel bleibt stehen'); };
   const sn = $('cSnd'); if (sn) sn.onclick = () => { sound.toggle(); updateCard(); toast(sound.on ? '🔊 Fahrgeräusch an' : '🔇 Fahrgeräusch aus'); };
   const n = $('cNew'); if (n) n.onclick = () => { newWorld(); deliveries = 0; updateCard(); toast('🎲 Neuer Tisch gedeckt!'); };
 }
@@ -926,12 +919,11 @@ function lostAll(bi) {
 }
 
 // ---------------------------------------------------------------- Fahrgeräusch (Web Audio, synthetisch)
-// Leises ICE-Singen der Fahrmotoren (Tonhöhe folgt der Geschwindigkeit), Rollgeräusch und
-// „Tock“ an den Stoßstellen der Holzschienen. Beladene Schalen klingen schwerer und dumpfer.
+// Leises ICE-Singen der Fahrmotoren (Tonhöhe folgt der Geschwindigkeit) und Rollgeräusch.
+// Beladene Schalen klingen schwerer und dumpfer.
 const sound = (() => {
   const S = { on: localStorage.getItem('st_snd') !== '0', ac: null };
-  let n = null, idle = 0, lastS = null, trac = 0, lastV = 0;
-  const AXLES = [1.5, 9.5, 13, 19.5, 23, 31];        // Achsen der Lok hinter der Spitze (cm)
+  let n = null, idle = 0, trac = 0, lastV = 0;
   function init() {
     if (S.ac) return;
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
@@ -941,7 +933,11 @@ const sound = (() => {
     master.connect(comp); comp.connect(ac.destination);
     const noiseBuf = ac.createBuffer(1, ac.sampleRate * 2, ac.sampleRate), d = noiseBuf.getChannelData(0);
     let b0 = 0; for (let i = 0; i < d.length; i++) { const w = Math.random() * 2 - 1; b0 = 0.97 * b0 + 0.03 * w; d[i] = w * 0.35 + b0 * 2.2; }
-    const noise = ac.createBufferSource(); noise.buffer = noiseBuf; noise.loop = true;
+    // Ende weich in den Anfang überblenden, damit die Schleife nicht knackt
+    const X = Math.floor(ac.sampleRate * 0.25), L = d.length - X;
+    for (let i = 0; i < X; i++) { const k = i / X; d[i] = d[i] * Math.sqrt(k) + d[L + i] * Math.sqrt(1 - k); }
+    const loopBuf = ac.createBuffer(1, L, ac.sampleRate); loopBuf.getChannelData(0).set(d.subarray(0, L));
+    const noise = ac.createBufferSource(); noise.buffer = loopBuf; noise.loop = true;
     // Motor: zwei leicht verstimmte Sägezähne + Oberton, durch einen Bandpass
     const mf = ac.createBiquadFilter(); mf.type = 'bandpass'; mf.Q.value = 1.6;
     const mg = ac.createGain(); mg.gain.value = 0; mf.connect(mg); mg.connect(master);
@@ -953,15 +949,7 @@ const sound = (() => {
     const uf = ac.createBiquadFilter(); uf.type = 'lowpass'; uf.frequency.value = 140;
     const ug = ac.createGain(); ug.gain.value = 0; noise.connect(uf); uf.connect(ug); ug.connect(master);
     noise.start();
-    // kurzer Klick für Schienenstöße
-    const clk = ac.createBuffer(1, Math.floor(ac.sampleRate * 0.05), ac.sampleRate), cd = clk.getChannelData(0);
-    for (let i = 0; i < cd.length; i++) { const t = i / ac.sampleRate; cd[i] = (Math.random() * 2 - 1) * Math.exp(-t * 140) * 0.7 + Math.sin(t * TAU * 420) * Math.exp(-t * 90); }
-    n = { master, mf, mg, osc, lg, rf, rg, ug, clk };
-  }
-  function tock(when, vol, dull) {
-    const ac = S.ac, s = ac.createBufferSource(); s.buffer = n.clk; s.playbackRate.value = 1.15 - 0.35 * dull + Math.random() * 0.08;
-    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 1500 - 700 * dull; f.Q.value = 1.4;
-    const g = ac.createGain(); g.gain.value = vol; s.connect(f); f.connect(g); g.connect(n.master); s.start(when);
+    n = { master, mf, mg, osc, lg, rf, rg, ug };
   }
   const bowlLoad = fillOf;
   S._n = () => n;
@@ -972,13 +960,13 @@ const sound = (() => {
     const T = world.T, v = Math.abs(train.v), sp = v / VMAX;
     const acc = dt > 0 ? Math.abs(train.v - lastV) / dt : 0; lastV = train.v;
     trac += ((acc > 3 ? Math.min(1, acc / ACC) : 0) - trac) * Math.min(1, dt * 6);
-    if (!S.on || !S.ac || mode === 'menu' || document.hidden) { lastS = train.s; if (S.ac && n && S.ac.state === 'running') { n.master.gain.setTargetAtTime(0, S.ac.currentTime, 0.08); if (!S.on || document.hidden || mode === 'menu') { idle += dt; if (idle > 1) S.ac.suspend(); } } return; }
+    if (!S.on || !S.ac || mode === 'menu' || document.hidden) { if (S.ac && n && S.ac.state === 'running') { n.master.gain.setTargetAtTime(0, S.ac.currentTime, 0.08); if (!S.on || document.hidden || mode === 'menu') { idle += dt; if (idle > 1) S.ac.suspend(); } } return; }
     if (v > 0.05) { idle = 0; if (S.ac.state === 'suspended') S.ac.resume(); } else idle += dt;
-    if (S.ac.state !== 'running') { lastS = train.s; return; }
+    if (S.ac.state !== 'running') return;
     const loads = train.bowls.map(bowlLoad), load = loads.reduce((a, b) => a + b, 0) / loads.length;
     const t = S.ac.currentTime, tc = 0.06, mv = Math.min(1, v * 0.6);
     n.master.gain.setTargetAtTime(v > 0.05 ? 1.6 : 0, t, v > 0.05 ? 0.05 : 0.25);
-    const f = (62 + 560 * Math.pow(sp, 0.9)) * (1 - 0.1 * load);
+    const f = (105 + 720 * Math.pow(sp, 0.9)) * (1 - 0.1 * load);
     for (const o of n.osc) o.o.frequency.setTargetAtTime(f * o.k, t, tc);
     n.mf.frequency.setTargetAtTime(Math.min(4000, f * 2.2 + 300) * (1 - 0.25 * load), t, tc);
     n.mg.gain.setTargetAtTime(mv * 0.045 * (0.35 + 0.65 * Math.min(1, trac * (1 + 0.6 * load))), t, tc);
@@ -986,23 +974,6 @@ const sound = (() => {
     n.rf.frequency.setTargetAtTime((260 + 1500 * sp) * (1 - 0.35 * load), t, tc);
     n.rg.gain.setTargetAtTime(0.075 * Math.pow(sp, 0.8) * (0.75 + 0.5 * load), t, tc);
     n.ug.gain.setTargetAtTime(0.12 * Math.pow(sp, 0.7) * (0.2 + 0.8 * load), t, tc);
-    // Schienenstöße: jede Achse, die eine Stoßstelle überfährt, klackt einmal
-    if (lastS != null && T.joints && v > 0.5) {
-      let ds = train.s - lastS; if (ds > T.L / 2) ds -= T.L; if (ds < -T.L / 2) ds += T.L;
-      if (Math.abs(ds) < 20) {
-        const wheels = AXLES.map(o => [o, 0.15]).concat(BOWLS.map((o, i) => [o, loads[i]]));
-        let cnt = 0;
-        for (const [o, l] of wheels) {
-          const a = T.wrap(lastS - o), b = a + ds;
-          for (const j of T.joints) for (const jj of [j, j + T.L, j - T.L]) {
-            if ((ds > 0 && jj > a && jj <= b) || (ds < 0 && jj < a && jj >= b)) {
-              if (cnt++ < 6) tock(t + Math.random() * 0.01, (0.05 + 0.12 * Math.min(1, sp * 1.6)) * (0.7 + 0.6 * l), l);
-            }
-          }
-        }
-      }
-    }
-    lastS = train.s;
   };
   addEventListener('pointerdown', S.unlock, true); addEventListener('keydown', S.unlock, true);
   document.addEventListener('visibilitychange', () => { if (document.hidden && S.ac && S.ac.state === 'running') S.ac.suspend(); });
@@ -1168,8 +1139,6 @@ document.querySelectorAll('[data-theme]').forEach(b => b.addEventListener('click
 $('mFree').onclick = () => { mode = 'free'; deliveries = 0; resetBowls(); setLever(0); train.v = 0; hideMenu(); updateCard(); toast('🚂 Freie Fahrt: Viel Spaß!'); };
 $('mLic').onclick = () => startLicense();
 $('mNew').onclick = () => newWorld();
-$('mSpring').checked = spring;
-$('mSpring').onchange = e => setSpring(e.target.checked);
 
 // ---------------------------------------------------------------- Ergebnis & Führerschein
 function grade() { const s = lic.spills; return s === 0 ? 3 : s <= 3 ? 2 : 1; }
