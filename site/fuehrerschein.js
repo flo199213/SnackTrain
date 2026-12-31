@@ -684,13 +684,17 @@ function taskZones(proj) {
   return out;
 }
 // Namensschild so setzen, dass es keine Aufgaben-Markierung verdeckt (sonst weglassen)
-function placeTag(g, zones, cands, text, col) {
+// trainHit(r): liegt das Schild über dem Zug? Dann weich fast durchsichtig (nur 3D-Ansicht)
+const tagFade = {};
+function placeTag(g, zones, cands, text, col, trainHit) {
   const d = view.dpr; g.font = `700 ${11 * d}px Nunito, system-ui, sans-serif`;
   const w = g.measureText(text).width / d + 12, h = 17;
   for (const c of cands) {
     const r = { x0: c.x - w / 2, x1: c.x + w / 2, y0: c.y - h / 2, y1: c.y + h / 2 };
     if (zones.some(z => r.x0 < z.x1 && r.x1 > z.x0 && r.y0 < z.y1 && r.y1 > z.y0)) continue;
-    tag(g, c.x * d, c.y * d, text, col); return true;
+    let a = 1;
+    if (trainHit) { const t = trainHit(r) ? 0.15 : 1, f = tagFade[text] == null ? t : tagFade[text]; a = tagFade[text] = f + (t - f) * 0.15; }
+    g.globalAlpha = a; tag(g, c.x * d, c.y * d, text, col); g.globalAlpha = 1; return true;
   }
   return false;
 }
@@ -2068,11 +2072,16 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
       g.fillStyle = gr; g.fillRect(q.x * d - r, q.y * d - r, 2 * r, 2 * r);
     }
     g.globalCompositeOperation = 'source-over';
+    // Bildschirmkreise von Lok und Wagen (für durchsichtige Schilder über dem Zug)
+    const tc = [], T = world.T;
+    for (let k = 0; k <= 34; k += 3) { const q = T.pos(train.s - k), c = project(q.x, q.y, TRACK_H + 3), e = project(q.x + 3.5, q.y, TRACK_H + 3); tc.push({ x: c.x, y: c.y, r: Math.hypot(e.x - c.x, e.y - c.y) }); }
+    for (const o of BOWLS) { const q = T.pos(train.s - o), c = project(q.x, q.y, TRACK_H + BOWL_ZC), e = project(q.x + BOWL_RO + 0.5, q.y, TRACK_H + BOWL_ZC); tc.push({ x: c.x, y: c.y, r: Math.hypot(e.x - c.x, e.y - c.y) }); }
+    const trainHit = r => tc.some(c => { const nx = Math.max(r.x0, Math.min(c.x, r.x1)), ny = Math.max(r.y0, Math.min(c.y, r.y1)); return (nx - c.x) ** 2 + (ny - c.y) ** 2 < c.r * c.r; });
     if (view.pxcm > 2.1) { const zones = taskZones(project); for (const st of world.stations) {
       const o = st.obj; let maxY = -1e9, minY = 1e9, minX = 1e9, maxX = -1e9, cx = 0, cy = 0;
       for (let i = 0; i < 8; i++) { const a = i / 8 * TAU, q = project(o.x + Math.cos(a) * o.r, o.y + Math.sin(a) * o.r, 0); maxY = Math.max(maxY, q.y); minY = Math.min(minY, q.y); minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); cx += q.x / 8; cy += q.y / 8; }
       const top = project(o.x, o.y, o.h3 || 4).y;
-      placeTag(g, zones, [{ x: cx, y: maxY + 11 }, { x: cx, y: Math.min(minY, top) - 11 }, { x: maxX + 40, y: cy }, { x: minX - 40, y: cy }], st.name, st.type === 'seat' ? st.def.c : null);
+      placeTag(g, zones, [{ x: cx, y: maxY + 11 }, { x: cx, y: Math.min(minY, top) - 11 }, { x: maxX + 40, y: cy }, { x: minX - 40, y: cy }], st.name, st.type === 'seat' ? st.def.c : null, trainHit);
     } }
     if (hold && !hold.sig) {
       const p = bowlXY(hold.i), q = project(p.x, p.y, TRACK_H + BOWL_ZC), q2 = project(p.x + 8.5, p.y, TRACK_H + BOWL_ZC), r = Math.max(10, Math.hypot(q2.x - q.x, q2.y - q.y)) * d;
@@ -2102,5 +2111,5 @@ addEventListener('orientationchange', () => setTimeout(layout, 200));
 layout(); newWorld(); drawLever(); updateCard();
 (document.fonts && document.fonts.load ? Promise.all([document.fonts.load('700 20px Fredoka'), document.fonts.load('600 20px Fredoka'), document.fonts.load('400 20px Nunito'), document.fonts.load('700 20px Nunito')]) : Promise.resolve()).catch(() => { }).then(() => { staticDirty = true; });
 requestAnimationFrame(frame);
-window.__st = { G3: () => G3, sound, dbgLoad: load, goTask: i => { taskIdx = i; task = buildTask(i); staticDirty = true; leverLock = !!task.noForward; drawLever(); updateCard(); }, get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
+window.__st = { G3: () => G3, tagFade, sound, dbgLoad: load, goTask: i => { taskIdx = i; task = buildTask(i); staticDirty = true; leverLock = !!task.noForward; drawLever(); updateCard(); }, get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
 })();
