@@ -10,3 +10,9 @@ cp "$ROOT"/docs/anleitung-quelle/fonts/* "$OUT/fonts/"
 cp "$ROOT"/docs/anleitung-quelle/app_fahrt.png "$ROOT"/docs/anleitung-quelle/app_settings.png \
    "$ROOT"/docs/anleitung-quelle/lok_seite.jpg "$ROOT"/docs/anleitung-quelle/qr_wlan.svg "$OUT/anleitung/"
 cp "$ROOT"/docs/SnackTrain-Anleitung.pdf "$OUT/"
+# Versionskennung an CSS/JS hängen, damit Browser nach einem Update nie alte Dateien
+# mit neuen Seiten mischen (GitHub Pages lässt Dateien 10 Minuten im Cache)
+for f in site.css fuehrerschein.js fonts/local.css; do
+  h=$(sha1sum "$OUT/$f" | cut -c1-10)
+  sed -i "s#\(href\|src\)=\"$f\"#\1=\"$f?v=$h\"#g" "$OUT"/*.html
+done
