@@ -1683,6 +1683,10 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     // Gleitklotz auf der Schiene (trägt zwei Ösen)
     const gb = new MB(); prism(gb, (() => { const q = []; for (let k = 0; k <= 8; k++) { const a = -Math.PI / 2 + k / 8 * Math.PI; q.push([2.1 + Math.cos(a) * 1.3, Math.sin(a) * 1.3]); } for (let k = 0; k <= 8; k++) { const a = Math.PI / 2 + k / 8 * Math.PI; q.push([-2.1 + Math.cos(a) * 1.3, Math.sin(a) * 1.3]); } return q; })(), 0, 1.35, W);
     train3.block = upload(gb);
+    // Öse an der Lok (für die Kupplung zum ersten Wagen)
+    const l1 = new MB(); cyl(l1, 1.0, 1.35, 2.15, W, 16); box(l1, -0.2, -0.8, 1.4, 2.2, 0.8, 2.1, W);
+    l1.at(M4.trs(0, 0, 2.15)); lathe(l1, [[0, 0], [0.7, 0], 'h', [0.7, 0], [0.7, 0.08], 'h', [0.7, 0.08], [0, 0.08]], 14, SIL); lathe(l1, [[0, 0.08], [0.5, 0.08], 'h', [0.5, 0.08], [0.5, 0.42], 'h', [0.5, 0.42], [0, 0.42]], 6, SIL); lathe(l1, [[0.42, 0.42], [0.4, 0.65], [0.28, 0.86], [0, 0.94]], 12, SIL);
+    train3.lug1 = upload(l1);
     const bowl = new MB();
     // Halbkugel mit kleinem flachem Boden, Rand mit Wulst
     { const P = [[0, BOWL_ZB], [1.8, BOWL_ZB], 'h'];
@@ -1942,11 +1946,12 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
       if (i !== 1) { const lit = i === 0 ? litF : litR; list.push({ m: train3.lamp, M: M4.mul(M, M4.trs(5.25, 0, 1.55)), tint: lit > 0.05 ? [1, 0.93, 0.66] : [0.85, 0.85, 0.82], emis: lit > 0.05 ? 0.4 + lit * 0.6 : 0, cast: false }); }
     });
     const lug = (p, d) => [p.x + Math.cos(p.a) * d, p.y + Math.sin(p.a) * d];
-    const linkM = (a, b, w, h, z0) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return M4.mul(M4.trs(a[0], a[1], z0, Math.atan2(dy, dx)), [l + 1.6, 0, 0, 0, 0, w, 0, 0, 0, 0, h, 0, -0.8, 0, 0, 1]); };
     const block = (a, b) => { const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; list.push({ m: train3.block, M: M4.trs(mx, my, TRACK_H, Math.atan2(b[1] - a[1], b[0] - a[0])), spec: 0.2, shine: 16 }); };
     for (let i = 0; i < poses.length - 1; i++) block(lug(poses[i], -LUG), lug(poses[i + 1], LUG));
-    { const a = T.pos(s - 32.6), f = lug(poses[0], LUG), r = lug(poses[0], LUG + 3.2);
-      block(f, r); list.push({ m: unit.box, M: linkM([a.x, a.y], r, 0.9, 0.9, TRACK_H + 1.4), tint: hex('#9aa0a8'), spec: 0.6, shine: 40 }); }
+    // Lok–Wagen: kurzer Gleitklotz auf der Strecke, Öse der Lok darauf (folgt der Kurve)
+    { const sc = s - (32.6 + BOWLS[0] - LUG) / 2, pc = T.pos(sc), ac = T.ang(sc), sl = s - 33.6, pl = T.pos(sl);
+      list.push({ m: train3.block, M: M4.trs(pc.x, pc.y, TRACK_H, ac, 0.6, 1, 1), spec: 0.2, shine: 16 });
+      list.push({ m: train3.lug1, M: M4.trs(pl.x, pl.y, TRACK_H, T.ang(sl)), spec: 0.3, shine: 30 }); }
     poses.forEach((p, i) => {
       const b = train.bowls[i], jx = b.wob ? Math.sin(t * 38 + i) * 0.25 * b.wob : 0;
       const M = M4.trs(p.x, p.y, TRACK_H, p.a);
