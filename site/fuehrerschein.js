@@ -2092,7 +2092,7 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     for (let k = 0; k <= 34; k += 3) { const q = T.pos(train.s - k), c = project(q.x, q.y, TRACK_H + 3), e = project(q.x + 3.5, q.y, TRACK_H + 3); tc.push({ x: c.x, y: c.y, r: Math.hypot(e.x - c.x, e.y - c.y) }); }
     for (const o of BOWLS) { const q = T.pos(train.s - o), c = project(q.x, q.y, TRACK_H + BOWL_ZC), e = project(q.x + BOWL_RO + 0.5, q.y, TRACK_H + BOWL_ZC); tc.push({ x: c.x, y: c.y, r: Math.hypot(e.x - c.x, e.y - c.y) }); }
     const trainHit = r => tc.some(c => { const nx = Math.max(r.x0, Math.min(c.x, r.x1)), ny = Math.max(r.y0, Math.min(c.y, r.y1)); return (nx - c.x) ** 2 + (ny - c.y) ** 2 < c.r * c.r; });
-    if (view.pxcm > 2.1) { const zones = taskZones(project); for (const st of world.stations) {
+    if (view.pxcm > 1.3) { const zones = taskZones(project); for (const st of world.stations) {
       const o = st.obj; let maxY = -1e9, minY = 1e9, minX = 1e9, maxX = -1e9, cx = 0, cy = 0;
       for (let i = 0; i < 8; i++) { const a = i / 8 * TAU, q = project(o.x + Math.cos(a) * o.r, o.y + Math.sin(a) * o.r, 0); maxY = Math.max(maxY, q.y); minY = Math.min(minY, q.y); minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); cx += q.x / 8; cy += q.y / 8; }
       const top = project(o.x, o.y, o.h3 || 4).y;
@@ -2126,5 +2126,5 @@ addEventListener('orientationchange', () => setTimeout(layout, 200));
 layout(); newWorld(); drawLever(); updateCard();
 (document.fonts && document.fonts.load ? Promise.all([document.fonts.load('700 20px Fredoka'), document.fonts.load('600 20px Fredoka'), document.fonts.load('400 20px Nunito'), document.fonts.load('700 20px Nunito')]) : Promise.resolve()).catch(() => { }).then(() => { staticDirty = true; });
 requestAnimationFrame(frame);
-window.__st = { G3: () => G3, tagFade, sound, dbgLoad: load, goTask: i => { taskIdx = i; task = buildTask(i); staticDirty = true; leverLock = !!task.noForward; drawLever(); updateCard(); }, get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
+window.__st = { G3: () => G3, view, tagFade, sound, dbgLoad: load, goTask: i => { taskIdx = i; task = buildTask(i); staticDirty = true; leverLock = !!task.noForward; drawLever(); updateCard(); }, get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
 })();
