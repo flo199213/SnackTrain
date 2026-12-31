@@ -665,6 +665,35 @@ function tag(g, x, y, text, col) {
   g.fillStyle = '#1d2433'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, x, y + 0.5 * view.dpr);
 }
 
+// Bildschirm-Rechtecke (CSS-Pixel) der aktiven Führerschein-Markierungen: Haltezonen, Ringe, Sprechblasen
+function taskZones(proj) {
+  const out = []; if (mode !== 'license' || !task) return out;
+  const T = world.T;
+  const rect = (q, pad) => { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of q) { x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y); } return { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad }; };
+  const zone = (s, h) => { const p = T.pos(s), a = T.ang(s), tx = Math.cos(a), ty = Math.sin(a), nx = -ty, ny = tx, q = [];
+    for (const u of [-TOL - 3, TOL + 3]) for (const v of [-10, 10]) for (const z of [0, h]) q.push(proj(p.x + tx * u + nx * v, p.y + ty * u + ny * v, z)); return rect(q, 6); };
+  if (task.kind === 'signal') out.push(zone(task.sig, 15));
+  else for (const j of task.jobs || []) {
+    if (j.state === 'done') continue;
+    const st = j.state === 'load' ? j.cont : j.seat, o = st.obj, q = [];
+    out.push(zone(st.s, 3));
+    for (let i = 0; i < 12; i++) { const a = i / 12 * TAU; q.push(proj(o.x + Math.cos(a) * (o.r + 4), o.y + Math.sin(a) * (o.r + 4), 0)); }
+    const top = proj(o.x, o.y, (o.h3 || 4) + 2); q.push({ x: top.x - 60, y: top.y - 48 }, { x: top.x + 60, y: top.y - 48 });
+    out.push(rect(q, 4));
+  }
+  return out;
+}
+// Namensschild so setzen, dass es keine Aufgaben-Markierung verdeckt (sonst weglassen)
+function placeTag(g, zones, cands, text, col) {
+  const d = view.dpr; g.font = `700 ${11 * d}px Nunito, system-ui, sans-serif`;
+  const w = g.measureText(text).width / d + 12, h = 17;
+  for (const c of cands) {
+    const r = { x0: c.x - w / 2, x1: c.x + w / 2, y0: c.y - h / 2, y1: c.y + h / 2 };
+    if (zones.some(z => r.x0 < z.x1 && r.x1 > z.x0 && r.y0 < z.y1 && r.y1 > z.y0)) continue;
+    tag(g, c.x * d, c.y * d, text, col); return true;
+  }
+  return false;
+}
 function renderStatic() {
   const g = staticCv.getContext('2d'), W = world;
   SPX = view.sc * view.dpr;
@@ -678,10 +707,12 @@ function renderStatic() {
   // Namensschilder (immer aufrecht)
   g.setTransform(1, 0, 0, 1, 0, 0);
   const small = view.sc < 2.6;
+  const zones = taskZones((x, y) => w2s(x, y));
   for (const st of W.stations) {
     const o = st.obj, p = w2s(o.x, o.y), off = (o.r + 2.5) * view.sc + 8;
-    let ty = p.y + off; if (ty > view.oy + (view.rot ? VW : VH) * view.sc / 2 - 6) ty = p.y - off;
-    if (!small) tag(g, p.x * view.dpr, ty * view.dpr, st.name, st.type === 'seat' ? st.def.c : null);
+    const below = { x: p.x, y: p.y + off }, above = { x: p.x, y: p.y - off }, wx = off + 30;
+    const c = p.y + off > view.oy + (view.rot ? VW : VH) * view.sc / 2 - 6 ? [above, below] : [below, above];
+    if (!small) placeTag(g, zones, c.concat([{ x: p.x + wx, y: p.y }, { x: p.x - wx, y: p.y }]), st.name, st.type === 'seat' ? st.def.c : null);
   }
   staticDirty = false;
 }
@@ -841,7 +872,7 @@ function buildTask(i) {
 function startLicense() {
   mode = 'license'; resetBowls(); particles = []; crumbs = []; hold = null; train.v = 0; setLever(0);
   lic = { time: 0, spills: 0, usedCont: [], late: false };
-  taskIdx = 0; task = buildTask(0); leverLock = false; drawLever(); updateCard(); hideMenu();
+  taskIdx = 0; task = buildTask(0); staticDirty = true; leverLock = false; drawLever(); updateCard(); hideMenu();
   toast('🎓 Prüfung startet! Aufgabe 1 von 5');
 }
 function taskDone() {
@@ -849,7 +880,7 @@ function taskDone() {
   taskIdx++;
   if (taskIdx >= TASKS) { finishLicense(); return; }
   toast(`✅ Geschafft! Weiter mit Aufgabe ${taskIdx + 1}`, 2000);
-  task = buildTask(taskIdx); leverLock = !!task.noForward; if (leverLock && leverVal > 0) setLever(0); drawLever(); updateCard();
+  task = buildTask(taskIdx); staticDirty = true; leverLock = !!task.noForward; if (leverLock && leverVal > 0) setLever(0); drawLever(); updateCard();
 }
 
 // ---------------------------------------------------------------- Beladen / Abliefern
@@ -877,7 +908,7 @@ function load(st, bi) {
     const n = fullN(st.ing); b.full = n;
     for (let k = 0; k < n; k++) particles.push({ t: st.ing, sd: Math.random(), rot: Math.random() * TAU, fx: o.x + (Math.random() - 0.5) * 6, fy: o.y + (Math.random() - 0.5) * 6, bi, delay: k * (0.75 / n), dur: 0.5, age: 0, h: 6, last: k === n - 1 });
   }
-  if (mode === 'license') for (const j of task.jobs) if (j.cont === st && j.state === 'load') { j.state = 'carry'; j.bowl = bi; break; }
+  if (mode === 'license') for (const j of task.jobs) if (j.cont === st && j.state === 'load') { j.state = 'carry'; j.bowl = bi; staticDirty = true; break; }
   toast(`${I.e} ${I.n} geladen!`, 1200);
   updateCard();
 }
@@ -890,7 +921,7 @@ function deliver(st, bi) {
   }
   b.items = []; b.liquid = 0; b.liqTarget = 0; b.ing = null;
   deliveries++;
-  if (mode === 'license') for (const j of task.jobs) if (j.seat === st && j.bowl === bi && j.state === 'carry') { j.state = 'done'; break; }
+  if (mode === 'license') for (const j of task.jobs) if (j.seat === st && j.bowl === bi && j.state === 'carry') { j.state = 'done'; staticDirty = true; break; }
   toast(`😋 ${I.e} ${I.n} für ${st.e} ${st.name}. Guten Appetit!`, 1500);
   updateCard();
   if (mode === 'license' && task.jobs.every(j => j.state === 'done')) setTimeout(() => { if (mode === 'license') taskDone(); }, 700);
@@ -1302,7 +1333,10 @@ async function makePdf(canvas) {
 // Kamera schräg von oben, leicht seitlich. Weltkoordinaten wie oben (cm), z zeigt nach oben, Tischplatte bei z = 0.
 let use3D = false, G3 = null;
 const TRACK_H = 1.2, FLOOR_Z = -74;
-const BOWL_RO = 6.0, BOWL_RI = 5.85, BOWL_ZC = 7.3;   // Schale: Kugelradius außen/innen, Mittelpunkt = Randhöhe
+// Schale (lokal: z = 0 Schienenoberkante): Kugelradius außen/innen, Mittelpunkt = Randhöhe, kleiner flacher Boden
+const BOWL_RO = 7.3, BOWL_RI = 7.15, BOWL_ZC = 7.3, BOWL_ZB = BOWL_ZC - Math.sqrt(7.3 * 7.3 - 1.8 * 1.8), BOWL_ZBI = BOWL_ZB + 0.15;
+// Wagen: offener Ring (Schale sitzt darin), zwei Arme mit Ösen; je zwei Ösen liegen auf einem Gleitklotz
+const RING_RI = 5.0, RING_RO = 5.7, RING_Z0 = 0.8, RING_Z1 = 2.0, LUG = 7.9;
 const hex = c => { c = c.replace('#', ''); if (c.length === 3) c = c.split('').map(x => x + x).join(''); const n = parseInt(c, 16); return [(n >> 16 & 255) / 255, (n >> 8 & 255) / 255, (n & 255) / 255]; };
 const M4 = {
   I: () => [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
@@ -1634,31 +1668,33 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     box(mid, 0.4, 2.35, 2.2, 1.6, 2.45, 2.7, hex('#555'));
     train3.mid = upload(mid);
     const lamp = new MB(); for (const y of [-0.75, 0.75]) ellip(lamp, 0, y, 0, 0.32, 0.32, 0.32, WHITE, null, 10, 6); train3.lamp = upload(lamp);
-    // Schalen-Anhänger
+    // Schalen-Wagen (nach Foto): offener Ring + zwei Arme mit runden Ösen
     const base = new MB(), W = hex('#f5f5f2');
-    box(base, -2.8, -1.8, 0.05, 2.8, 1.8, 0.6, UNDER);
-    lathe(base, [[0, 0.6], [7.3, 0.6], 'h', [7.3, 0.6], [7.3, 1.45], [7.15, 1.6], 'h', [7.15, 1.6], [0, 1.6]], 36, W);
-    // Haltering, in dem die Schale sitzt
-    lathe(base, [[4.6, 1.6], [6.7, 1.6], 'h', [6.7, 1.6], [6.7, 3.9], [6.5, 4.35], [6.1, 4.55], 'h', [6.1, 4.55], [5.15, 4.55]], 40, W);
-    box(base, -9.6, -1.6, 0.6, 9.6, 1.6, 1.7, W);
-    for (const x of [-9.6, 9.6]) { base.at(M4.trs(x, 0, 0)); cyl(base, 1.6, 0.6, 1.7, W, 14); base.at(M4.I()); }
+    lathe(base, [[RING_RI, RING_Z0], [RING_RO - 0.1, RING_Z0], [RING_RO, RING_Z0 + 0.1], 'h', [RING_RO, RING_Z0 + 0.1], [RING_RO, RING_Z1 - 0.1], [RING_RO - 0.1, RING_Z1], 'h', [RING_RO - 0.1, RING_Z1], [RING_RI + 0.1, RING_Z1], [RING_RI, RING_Z1 - 0.15], 'h', [RING_RI, RING_Z1 - 0.15], [RING_RI, RING_Z0]], 56, W);
+    for (const sg of [-1, 1]) {
+      // Arm: verjüngt sich vom Ring zur Öse
+      prism(base, [[sg * (RING_RO - 0.4), -1.7], [sg * (LUG - 0.2), -1.05], [sg * (LUG - 0.2), 1.05], [sg * (RING_RO - 0.4), 1.7]], 1.35, 2.25, W);
+      base.at(M4.trs(sg * LUG, 0, 0)); cyl(base, 1.1, 1.35, 2.25, W, 18); base.at(M4.I());
+    }
     train3.base = upload(base);
     const nut = new MB(), SIL = hex('#d5d9de');
-    for (const x of [-8.6, 8.6]) { nut.at(M4.trs(x, 0, 1.7)); lathe(nut, [[0, 0], [0.95, 0], 'h', [0.95, 0], [0.95, 0.45], 'h', [0.95, 0.45], [0, 0.45]], 6, SIL); lathe(nut, [[0.7, 0.45], [0.68, 0.75], [0.45, 1.05], [0, 1.15]], 12, SIL); }
+    for (const x of [-LUG, LUG]) { nut.at(M4.trs(x, 0, 2.25)); lathe(nut, [[0, 0], [0.75, 0], 'h', [0.75, 0], [0.75, 0.08], 'h', [0.75, 0.08], [0, 0.08]], 14, SIL); lathe(nut, [[0, 0.08], [0.55, 0.08], 'h', [0.55, 0.08], [0.55, 0.45], 'h', [0.55, 0.45], [0, 0.45]], 6, SIL); lathe(nut, [[0.45, 0.45], [0.44, 0.7], [0.3, 0.92], [0, 1.0]], 12, SIL); }
     train3.nut = upload(nut);
+    // Gleitklotz auf der Schiene (trägt zwei Ösen)
+    const gb = new MB(); prism(gb, (() => { const q = []; for (let k = 0; k <= 8; k++) { const a = -Math.PI / 2 + k / 8 * Math.PI; q.push([2.1 + Math.cos(a) * 1.3, Math.sin(a) * 1.3]); } for (let k = 0; k <= 8; k++) { const a = Math.PI / 2 + k / 8 * Math.PI; q.push([-2.1 + Math.cos(a) * 1.3, Math.sin(a) * 1.3]); } return q; })(), 0, 1.35, W);
+    train3.block = upload(gb);
     const bowl = new MB();
     // Halbkugel mit kleinem flachem Boden, Rand mit Wulst
-    { const P = [[0, 1.6], [BOWL_RO * Math.sin(Math.acos((BOWL_ZC - 1.6) / BOWL_RO)), 1.6], 'h'];
-      const a0 = Math.acos((BOWL_ZC - 1.6) / BOWL_RO);
+    { const P = [[0, BOWL_ZB], [1.8, BOWL_ZB], 'h'];
+      const a0 = Math.acos((BOWL_ZC - BOWL_ZB) / BOWL_RO);
       for (let i = 0; i <= 12; i++) { const a = a0 + (Math.PI / 2 - a0) * i / 12; P.push([BOWL_RO * Math.sin(a), BOWL_ZC - BOWL_RO * Math.cos(a)]); }
       P.push('h', [BOWL_RO + 0.2, BOWL_ZC + 0.1], [BOWL_RO + 0.12, BOWL_ZC + 0.26], [BOWL_RI, BOWL_ZC + 0.12], 'h');
-      const a1 = Math.acos((BOWL_ZC - 1.75) / BOWL_RI);
+      const a1 = Math.acos((BOWL_ZC - BOWL_ZBI) / BOWL_RI);
       for (let i = 0; i <= 12; i++) { const a = Math.PI / 2 - (Math.PI / 2 - a1) * i / 12; P.push([BOWL_RI * Math.sin(a), BOWL_ZC - BOWL_RI * Math.cos(a)]); }
-      P.push('h', [0, 1.75]);
+      P.push('h', [0, BOWL_ZBI]);
       lathe(bowl, P, 44, hex('#c3c8ce')); }
     train3.bowl = upload(bowl);
     const cDisc = new MB(); disc(cDisc, 1, 0, 32); train3.cdisc = upload(cDisc);
-    const link = new MB(); box(link, 0, -1.45, 0, 1, 1.45, 1, W); train3.link = upload(link);
   }
   const bowlInner = z => Math.sqrt(Math.max(0.5, BOWL_RI * BOWL_RI - (BOWL_ZC - Math.min(BOWL_ZC, z)) ** 2));
 
@@ -1907,8 +1943,10 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
     });
     const lug = (p, d) => [p.x + Math.cos(p.a) * d, p.y + Math.sin(p.a) * d];
     const linkM = (a, b, w, h, z0) => { const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy); return M4.mul(M4.trs(a[0], a[1], z0, Math.atan2(dy, dx)), [l + 1.6, 0, 0, 0, 0, w, 0, 0, 0, 0, h, 0, -0.8, 0, 0, 1]); };
-    for (let i = 0; i < poses.length - 1; i++) list.push({ m: train3.link, M: linkM(lug(poses[i], -8.6), lug(poses[i + 1], 8.6), 1, 0.9, TRACK_H + 1.75), spec: 0.2 });
-    { const a = T.pos(s - 32.6); list.push({ m: unit.box, M: linkM([a.x, a.y], lug(poses[0], 8.6), 0.9, 0.9, TRACK_H + 1.2), tint: hex('#9aa0a8'), spec: 0.6, shine: 40 }); }
+    const block = (a, b) => { const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; list.push({ m: train3.block, M: M4.trs(mx, my, TRACK_H, Math.atan2(b[1] - a[1], b[0] - a[0])), spec: 0.2, shine: 16 }); };
+    for (let i = 0; i < poses.length - 1; i++) block(lug(poses[i], -LUG), lug(poses[i + 1], LUG));
+    { const a = T.pos(s - 32.6), f = lug(poses[0], LUG), r = lug(poses[0], LUG + 3.2);
+      block(f, r); list.push({ m: unit.box, M: linkM([a.x, a.y], r, 0.9, 0.9, TRACK_H + 1.4), tint: hex('#9aa0a8'), spec: 0.6, shine: 40 }); }
     poses.forEach((p, i) => {
       const b = train.bowls[i], jx = b.wob ? Math.sin(t * 38 + i) * 0.25 * b.wob : 0;
       const M = M4.trs(p.x, p.y, TRACK_H, p.a);
@@ -1917,17 +1955,17 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
       const Mb = M4.mul(M, M4.trs(jx, 0, 0));
       list.push({ m: train3.bowl, M: Mb, spec: 1.1, shine: 70, tint: b.warn > 0.01 ? [1, 1 - 0.35 * b.warn, 1 - 0.55 * b.warn] : WHITE });
       if (b.liquid > 0.01 || b.items.length) {
-        const liq = b.liquid > 0.01, fl = fillOf(b), z = liq ? 2.0 + Math.min(1, b.liquid) * (BOWL_ZC - 2.45) : 2.6 + (BOWL_ZC - 0.25 - 2.6) * fl, R = bowlInner(z) - 0.04;
+        const liq = b.liquid > 0.01, fl = fillOf(b), z = liq ? BOWL_ZBI + 0.4 + Math.min(1, b.liquid) * (BOWL_ZC - 0.45 - BOWL_ZBI - 0.4) : BOWL_ZBI + 0.8 + (BOWL_ZC - 0.25 - BOWL_ZBI - 0.8) * fl, R = bowlInner(z) - 0.04;
         const slot = S.bowlTex[i];
         const tx = liq ? contentTex(slot, 128, 6, 'L' + b.liqColor, g => { circ(g, 0, 0, 6); fillC(g, b.liqColor); circ(g, -2, -2, 2.2); fillC(g, 'rgba(255,255,255,.22)'); }) : null;
         if (!liq) { const fk = Math.max(1, Math.round(fl * 10)), pk = b.ing + fk;
           if (slot.pkey !== pk) { freeMesh(slot.pile); const mb = new MB(), f = fk / 10;
-            pileMB(mb, M4.I(), b.ing, bowlInner, 1.75, 2.4 + (BOWL_ZC - 0.1 - 2.4) * f, 0.4 + 1.9 * f, i * 977 + fk); slot.pile = upload(mb); slot.pkey = pk; } }
+            pileMB(mb, M4.I(), b.ing, bowlInner, BOWL_ZBI, BOWL_ZBI + 0.9 + (BOWL_ZC - 0.1 - BOWL_ZBI - 0.9) * f, 0.4 + 2.2 * f, i * 977 + fk); slot.pile = upload(mb); slot.pkey = pk; } }
         // Wackeln: Inhalt kippt und hüpft leicht, wenn es zu schnell wird
         const w = b.wob || 0, tilt = w * 0.09 * Math.sin(t * 23 + i * 1.7), hop = w * 0.35 * Math.abs(Math.sin(t * 31 + i));
         const wob = M4.mul(M4.rotX(tilt), M4.rotY(w * 0.07 * Math.cos(t * 19 + i)));
         if (liq) list.push({ m: train3.cdisc, M: M4.mul(Mb, M4.mul(M4.trs(0, 0, z + hop, 0), M4.mul(wob, M4.trs(0, 0, 0, 0, R)))), tex: tx, spec: 0.8, shine: 60, cast: false });
-        else list.push({ m: slot.pile, M: M4.mul(Mb, M4.mul(M4.trs(0, 0, hop + 1.75, 0), M4.mul(wob, M4.trs(0, 0, -1.75, 0)))), spec: 0.18, shine: 18 });
+        else list.push({ m: slot.pile, M: M4.mul(Mb, M4.mul(M4.trs(0, 0, hop + BOWL_ZBI, 0), M4.mul(wob, M4.trs(0, 0, -BOWL_ZBI, 0)))), spec: 0.18, shine: 18 });
       }
     });
     return list;
@@ -2016,11 +2054,12 @@ varying float vZ;void main(){vec4 e=fract(vec4(1.0,255.0,65025.0,16581375.0)*vZ)
       g.fillStyle = gr; g.fillRect(q.x * d - r, q.y * d - r, 2 * r, 2 * r);
     }
     g.globalCompositeOperation = 'source-over';
-    if (view.pxcm > 2.1) for (const st of world.stations) {
-      const o = st.obj; let maxY = -1e9, cx = 0;
-      for (let i = 0; i < 8; i++) { const a = i / 8 * TAU, q = project(o.x + Math.cos(a) * o.r, o.y + Math.sin(a) * o.r, 0); if (q.y > maxY) maxY = q.y; cx += q.x / 8; }
-      tag(g, cx * d, (maxY + 11) * d, st.name, st.type === 'seat' ? st.def.c : null);
-    }
+    if (view.pxcm > 2.1) { const zones = taskZones(project); for (const st of world.stations) {
+      const o = st.obj; let maxY = -1e9, minY = 1e9, minX = 1e9, maxX = -1e9, cx = 0, cy = 0;
+      for (let i = 0; i < 8; i++) { const a = i / 8 * TAU, q = project(o.x + Math.cos(a) * o.r, o.y + Math.sin(a) * o.r, 0); maxY = Math.max(maxY, q.y); minY = Math.min(minY, q.y); minX = Math.min(minX, q.x); maxX = Math.max(maxX, q.x); cx += q.x / 8; cy += q.y / 8; }
+      const top = project(o.x, o.y, o.h3 || 4).y;
+      placeTag(g, zones, [{ x: cx, y: maxY + 11 }, { x: cx, y: Math.min(minY, top) - 11 }, { x: maxX + 40, y: cy }, { x: minX - 40, y: cy }], st.name, st.type === 'seat' ? st.def.c : null);
+    } }
     if (hold && !hold.sig) {
       const p = bowlXY(hold.i), q = project(p.x, p.y, TRACK_H + BOWL_ZC), q2 = project(p.x + 8.5, p.y, TRACK_H + BOWL_ZC), r = Math.max(10, Math.hypot(q2.x - q.x, q2.y - q.y)) * d;
       g.beginPath(); g.arc(q.x * d, q.y * d, r, -Math.PI / 2, -Math.PI / 2 + TAU * Math.min(1, hold.t / HOLD)); g.strokeStyle = '#4ade80'; g.lineWidth = 4 * d; g.lineCap = 'round'; g.stroke(); g.lineCap = 'butt';
@@ -2049,5 +2088,5 @@ addEventListener('orientationchange', () => setTimeout(layout, 200));
 layout(); newWorld(); drawLever(); updateCard();
 (document.fonts && document.fonts.load ? Promise.all([document.fonts.load('700 20px Fredoka'), document.fonts.load('600 20px Fredoka'), document.fonts.load('400 20px Nunito'), document.fonts.load('700 20px Nunito')]) : Promise.resolve()).catch(() => { }).then(() => { staticDirty = true; });
 requestAnimationFrame(frame);
-window.__st = { G3: () => G3, sound, dbgLoad: load, get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
+window.__st = { G3: () => G3, sound, dbgLoad: load, goTask: i => { taskIdx = i; task = buildTask(i); staticDirty = true; leverLock = !!task.noForward; drawLever(); updateCard(); }, get world() { return world; }, train, get mode() { return mode; }, setLever, startLicense, finishLicense, get lic() { return lic; }, get task() { return task; }, get taskIdx() { return taskIdx; }, BOWLS, drawCertificate, makePdf };
 })();
